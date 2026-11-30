@@ -192,8 +192,17 @@ class Heckler(ctx: Context) {
     /**
      * Säger ett besked (t.ex. förvarningen om lägre gräns), oavsett snäll/elak/av.
      * Falskt om det inte gick – klippet saknas eller rösten pratar redan (då tickar det i stället).
+     * [urgent] = viktigare än allt annat rösten säger (förvarningen om lägre gräns): avbryter kommentarer,
+     * böter och beröm, men inte ett annat besked.
      */
-    fun announce(text: String): Boolean = playClip(text)
+    fun announce(text: String, urgent: Boolean = false): Boolean {
+        val ok = playClip(text, interrupt = urgent && !announcing)
+        if (ok) announcing = true
+        return ok
+    }
+
+    /** Klippet som spelas nu är ett besked ([announce]). */
+    private var announcing = false
 
     /** Provlyssna rösten i inställningarna: en slumpad kommentar för [m] (som om man kör 55 på en 50-väg). Falskt om inget klipp finns. */
     fun preview(m: HeckleMode, volume: Int? = null): Boolean {
@@ -350,6 +359,7 @@ class Heckler(ctx: Context) {
 
     private fun stopClip() {
         heckling = false
+        announcing = false
         enhancer?.release(); enhancer = null
         player?.let { try { it.stop() } catch (e: Exception) { }; it.release() }
         player = null

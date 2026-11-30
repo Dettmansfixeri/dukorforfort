@@ -538,7 +538,7 @@ object SpeedTracker {
                         // Säg "Nu blir det 40 här framme" en gång per lägre gräns. Går det inte (tyst läge,
                         // klippet saknas eller rösten pratar redan) tickar det som förut.
                         val said = announcedKmh == a.kmh || (!s.silentOn && prefsCtx?.let {
-                            prepareVoice(it).announce(ClipLines.aheadText(a.kmh))
+                            prepareVoice(it).announce(ClipLines.aheadText(a.kmh), urgent = true)   // avbryter kommentarer
                         } == true)
                         if (said) announcedKmh = a.kmh
                         else clickMs = if (a.distance < need * 0.6) 600 else 1200
