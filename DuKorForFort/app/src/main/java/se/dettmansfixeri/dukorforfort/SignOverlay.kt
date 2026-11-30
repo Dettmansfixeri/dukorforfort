@@ -29,6 +29,8 @@ import android.widget.TextView
  */
 object SignOverlay {
     private const val SHOW_MS = 6_000L
+    /** Så länge skylten och farten ligger kvar när för fort eller förvarningen tagit slut. */
+    private const val LINGER_MS = 3_000L
     private const val SIZE_DP = 150
     private const val TOP_DP = 90
     private const val RED = 0xFFE53935.toInt()
@@ -69,7 +71,7 @@ object SignOverlay {
     fun over(ctx: Context, limit: Int?, speed: Int?) {
         val app = ctx.applicationContext
         val wm = app.getSystemService(WindowManager::class.java) ?: return
-        if (limit == null || speed == null) { if (overLimit != null) stopAll(wm); return }
+        if (limit == null || speed == null) { if (overLimit != null) linger(wm); return }
         if (overLimit == limit && view != null) return
         stopAll(wm)
         if (!attach(app, wm, limit)) return
@@ -86,7 +88,7 @@ object SignOverlay {
     fun ahead(ctx: Context, limit: Int?, blinkMs: Int?, since: Long) {
         val app = ctx.applicationContext
         val wm = app.getSystemService(WindowManager::class.java) ?: return
-        if (limit == null) { if (ahead != null) stopAll(wm); return }
+        if (limit == null) { if (ahead != null) linger(wm); return }
         val want = Triple(limit, blinkMs, since)
         if (want == ahead) return
         stopAll(wm)
@@ -105,6 +107,18 @@ object SignOverlay {
             }
         }
         handler.post(tick)
+    }
+
+    /**
+     * För fort eller förvarningen är slut: skylten (stilla) och farten ligger kvar [LINGER_MS] till,
+     * så att man hinner se dem. Farten fortsätter uppdateras. Kommer något nytt under tiden byts den direkt.
+     */
+    private fun linger(wm: WindowManager) {
+        handler.removeCallbacksAndMessages(null)
+        ahead = null
+        overLimit = null
+        signView?.visibility = View.VISIBLE
+        handler.postDelayed({ stopAll(wm) }, LINGER_MS)
     }
 
     fun hide(ctx: Context) { ctx.applicationContext.getSystemService(WindowManager::class.java)?.let { stopAll(it) } }
