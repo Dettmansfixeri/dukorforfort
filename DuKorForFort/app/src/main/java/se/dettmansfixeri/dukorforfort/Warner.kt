@@ -112,7 +112,8 @@ class Warner(ctx: Context) {
     }
 
     /** Pip och tick-tick tysta medan rösten pratar. */
-    fun duck(on: Boolean) { beeper.duck(on); clicker.duck(on) }
+    // Förvarningens tick-tick sänks inte när rösten pratar: lägre gräns framme går före kommentarerna.
+    fun duck(on: Boolean) { beeper.duck(on) }
 
     /** Ny volym från inställningarna. */
     fun refreshVolume() { beeper.refresh(); clicker.refresh() }
