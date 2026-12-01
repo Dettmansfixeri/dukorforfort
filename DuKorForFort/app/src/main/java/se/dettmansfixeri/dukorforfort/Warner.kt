@@ -40,6 +40,8 @@ class Warner(ctx: Context) {
         const val GRACE_MS = 1500L
         /** Passerat en förvarnad skylt för fort: larmar som "snabbare tickande larm" (16 över). */
         const val LATE_LEVEL = 16
+        /** Så här många km/h över (inkl. marginal) pausas annan musik helt, i stället för att bara sänkas. */
+        const val PAUSE_MUSIC = 5
 
         /** Mellanrum mellan varje surr för ett visst steg. */
         fun intervalMs(level: Int): Long = when (level) {
@@ -71,6 +73,7 @@ class Warner(ctx: Context) {
     private val beeper = Beeper(ctx.getSystemService(AudioManager::class.java))
     private val music = MusicStopper(ctx)
     private var musicWhenOver: Boolean? = null // tyst läge: spelades musik när man gick över?
+    private var fastPause = false              // musiken pausad för att man kört PAUSE_MUSIC km/h över
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build()
 
@@ -134,7 +137,10 @@ class Warner(ctx: Context) {
         if (over <= 0) musicWhenOver = null
         else if (musicWhenOver == null) musicWhenOver = settings.silentOn && music.otherMusicPlaying()
         val pauseMusic = settings.silentOn && musicWhenOver == true
-        music.hold(pauseMusic)
+        // Från PAUSE_MUSIC km/h över pausas musiken helt (under det sänks den bara medan det piper).
+        // Den fortsätter först när man är under gränsen igen.
+        if (over <= 0) fastPause = false else if (over >= PAUSE_MUSIC) fastPause = true
+        music.hold(pauseMusic || fastPause)
         beeper.play(if (settings.beep && !pauseMusic) Beeper.pattern(over, sirenAt, settings.sound == SoundMode.TONE) else null)
         val newLevel = over.coerceIn(0, CONTINUOUS)
         if (newLevel == level && settings.vibrate == vibrateOn) return
@@ -185,6 +191,7 @@ class Warner(ctx: Context) {
         clicker.stop()
         music.hold(false)
         musicWhenOver = null
+        fastPause = false
         clickPeriod = null
         level = 0
     }
