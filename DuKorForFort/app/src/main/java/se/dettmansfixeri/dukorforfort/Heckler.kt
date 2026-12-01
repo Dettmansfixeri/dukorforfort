@@ -94,7 +94,9 @@ class Heckler(ctx: Context) {
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
         .build()
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-        .setAudioAttributes(attrs).build()
+        .setAudioAttributes(attrs)
+        .setOnAudioFocusChangeListener { }   // egen lyssnare = egen begäran, skild från pipets
+        .build()
 
     @Volatile private var speaking = false
         set(v) { if (field != v) { field = v; scope.launch { onSpeaking?.invoke(v) } } }

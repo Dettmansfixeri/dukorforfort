@@ -114,6 +114,7 @@ class Beeper(private val audio: AudioManager? = null) {
     private var track: AudioTrack? = null
     /** Begäran som sänker annat ljud medan det piper (null = ingen). */
     private var focus: AudioFocusRequest? = null
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { }
     private var playing: Pattern? = null
     /** Spelas pipet som larm (ingen röst)? Då full styrka, larmvolymen styr. */
     private var alarm = false
@@ -159,7 +160,10 @@ class Beeper(private val audio: AudioManager? = null) {
             // Sänk musiken medan det piper. Den går upp igen när pipet slutar (se stop).
             if (focus == null) audio?.let { a ->
                 focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-                    .setAudioAttributes(t.audioAttributes).build()
+                    .setAudioAttributes(t.audioAttributes)
+                    // Egen lyssnare: utan den räknar Android alla appens begäranden som en och samma,
+                    // och när pipet slutade släpptes även röstens – musiken gick upp mitt i klippet.
+                    .setOnAudioFocusChangeListener(focusListener).build()
                     .also { a.requestAudioFocus(it) }
             }
         } catch (e: Exception) {
