@@ -1,7 +1,9 @@
 package se.dettmansfixeri.dukorforfort
 
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioTrack
 import kotlin.math.PI
 import kotlin.math.min
@@ -21,8 +23,10 @@ import kotlin.math.sin
  *
  * Tonläget: i stället för pip en jämn ton utan paus, med samma tonhöjd per km/h.
  * Förvarningen (lägre gräns längre fram) spelas som ett dubbelklick, "tick-tick".
+ *
+ * [audio] satt: medan det piper sänks annat ljud (musik, radio), som när rösten pratar.
  */
-class Beeper {
+class Beeper(private val audio: AudioManager? = null) {
 
     /**
      * Ett ljudmönster som upprepas var [periodMs]: [count] pip, [hz] tonhöjd, [ms] längd på varje pip.
@@ -108,6 +112,8 @@ class Beeper {
     }
 
     private var track: AudioTrack? = null
+    /** Begäran som sänker annat ljud medan det piper (null = ingen). */
+    private var focus: AudioFocusRequest? = null
     private var playing: Pattern? = null
     /** Spelas pipet som larm (ingen röst)? Då full styrka, larmvolymen styr. */
     private var alarm = false
@@ -124,8 +130,8 @@ class Beeper {
     /** Byter till mönstret (null = tyst). Gör inget om samma mönster redan spelas. */
     fun play(p: Pattern?) {
         if (p == playing) return
-        stop()
-        if (p == null) return
+        if (p == null) { stop(); return }
+        stopTrack()   // byter mönster: musiken ligger kvar sänkt, ingen kort topp emellan
         try {
             val pcm = render(p)
             // Vanligt ljud: samma ljudväg som rösten (navigering). Som larm går pipet både till telefonen och bilens
@@ -150,6 +156,12 @@ class Beeper {
             t.play()
             track = t
             playing = p
+            // Sänk musiken medan det piper. Den går upp igen när pipet slutar (se stop).
+            if (focus == null) audio?.let { a ->
+                focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                    .setAudioAttributes(t.audioAttributes).build()
+                    .also { a.requestAudioFocus(it) }
+            }
         } catch (e: Exception) {
             stop()
         }
@@ -162,7 +174,14 @@ class Beeper {
     }
     private var ducked = false
 
+    /** Tystnar och låter annat ljud gå upp igen. */
     fun stop() {
+        stopTrack()
+        focus?.let { try { audio?.abandonAudioFocusRequest(it) } catch (e: Exception) { } }
+        focus = null
+    }
+
+    private fun stopTrack() {
         try { track?.stop() } catch (e: Exception) { }
         track?.release()
         track = null

@@ -2,6 +2,7 @@ package se.dettmansfixeri.dukorforfort
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.os.Build
 import android.os.SystemClock
 import android.os.VibrationEffect
@@ -66,7 +67,8 @@ class Warner(ctx: Context) {
     private val vibrator: Vibrator? =
         if (Build.VERSION.SDK_INT >= 31) ctx.getSystemService(VibratorManager::class.java)?.defaultVibrator
         else @Suppress("DEPRECATION") ctx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-    private val beeper = Beeper()
+    // Pipet och tick-ticket sänker musiken medan de hörs, som rösten.
+    private val beeper = Beeper(ctx.getSystemService(AudioManager::class.java))
     private val music = MusicStopper(ctx)
     private var musicWhenOver: Boolean? = null // tyst läge: spelades musik när man gick över?
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -80,7 +82,7 @@ class Warner(ctx: Context) {
     private var overSince = 0L      // när man först kom över gränsen (0 = inte över)
     private var latestOver = 0
     private var sirenAt = 31
-    private val clicker = Beeper()  // förvarningens tick-tick, eget ljud bredvid varningen
+    private val clicker = Beeper(ctx.getSystemService(AudioManager::class.java))// förvarningens tick-tick, eget ljud bredvid varningen
     private var clickPeriod: Int? = null
 
     /**
