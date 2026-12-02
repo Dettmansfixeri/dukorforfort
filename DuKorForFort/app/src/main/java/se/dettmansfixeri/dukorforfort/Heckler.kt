@@ -70,7 +70,8 @@ class Heckler(ctx: Context) {
 
     companion object {
         /** Första böterna efter så här länge över, minst så här tyst emellan, och var 100:e meter. */
-        private const val CLIP_FIRST_DELAY = 2000L
+        // 3 s: pipet (som börjar efter 1,5 s, ett pip i sekunden) hinner pipa två gånger innan rösten kommer.
+        private const val CLIP_FIRST_DELAY = 3000L
         private const val CLIP_GAP = 3000L
         private const val CLIP_EVERY_M = 100.0
         /** Böterna sägs först från så här många km/h över gränsen (under det bara kommentarer). */
