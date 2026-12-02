@@ -102,6 +102,8 @@ data class Settings(
     val testShowGuess: Boolean = false,
     /** Rund skylt ovanpå andra appar när gränsen sänks. */
     val overlay: Boolean = false,
+    /** Tänd skärmen när man kör för fort eller en lägre gräns närmar sig (skylten syns över låsskärmen). */
+    val wakeScreen: Boolean = true,
     /** Pipets och röstens volym i procent av standard. Ändrar inte telefonens volym. */
     val beepVolume: Int = 100,
     val voiceVolume: Int = 100,
@@ -284,6 +286,7 @@ object SpeedTracker {
             testLearnBrake = p.getBoolean("test_inbromsning", false),
             testShowGuess = p.getBoolean("test_visa", false),
             overlay = p.getBoolean("overlay", false),
+            wakeScreen = p.getBoolean("tand_skarm", true),
             beepVolume = p.getInt("pip_volym", 100).coerceIn(BEEP_VOLUME),
             voiceVolume = p.getInt("rost_volym", 100).coerceIn(VOICE_VOLUME),
             // Inte valt än: som förut, larm om rösten är av, annars vanligt ljud.
@@ -301,7 +304,7 @@ object SpeedTracker {
             .putString("auto", s.auto.name).putString("bil_adress", s.carAddress).putString("bil_namn", s.carName)
             .putString("ljud", s.sound.name).putBoolean("forvarna_gas", s.gasWarn).putBoolean("test", s.tests)
             .putBoolean("test_lagre_grans", s.testAhead).putBoolean("test_inbromsning", s.testLearnBrake)
-            .putBoolean("test_visa", s.testShowGuess).putBoolean("overlay", s.overlay)
+            .putBoolean("test_visa", s.testShowGuess).putBoolean("overlay", s.overlay).putBoolean("tand_skarm", s.wakeScreen)
             .putInt("pip_volym", s.beepVolume).putInt("rost_volym", s.voiceVolume).putString("pip_utgang", s.beepOutput.name)
             .apply()
         _settings.value = s

@@ -92,6 +92,7 @@ class SpeedService : Service() {
                         SignOverlay.ahead(this@SpeedService, if (ahead) s.aheadKmh else null, s.aheadBlinkMs, s.aheadSince)
                     }
                     SignOverlay.speed(s.speedKmh, s.tooFast)   // farten under skylten, vit eller röd
+                    WakeScreen.update(this@SpeedService, s)    // släckt skärm: tänd den och visa skylten
                 }
             }
         }

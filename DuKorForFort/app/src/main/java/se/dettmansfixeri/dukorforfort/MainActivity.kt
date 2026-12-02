@@ -434,6 +434,13 @@ fun SettingsDialog(current: Settings, onDone: (Settings) -> Unit, onDismiss: () 
                         if (s.overlay && !SignOverlay.allowed(ctx)) TextButton(onClick = { SignOverlay.openSettings(ctx) }) {
                             Text("Tillåt \"Visa ovanpå andra appar\" för att skylten ska synas")
                         }
+                        SwitchRow("Tänd skärmen vid varning", "När skärmen är släckt: tänds när du kör för fort eller en lägre gräns närmar sig, och visar skylten och farten ovanpå låsskärmen", s.wakeScreen) {
+                            s = s.copy(wakeScreen = it)
+                            if (it && !SignOverlay.allowed(ctx)) SignOverlay.openSettings(ctx)
+                        }
+                        if (s.wakeScreen && !SignOverlay.allowed(ctx)) TextButton(onClick = { SignOverlay.openSettings(ctx) }) {
+                            Text("Tillåt \"Visa ovanpå andra appar\" för att skylten ska synas när skärmen tänds")
+                        }
                         SwitchRow("Förvarna när jag gasar på", "Varnar redan när du är på väg över gränsen, innan du är där", s.gasWarn) {
                             s = s.copy(gasWarn = it)
                         }
