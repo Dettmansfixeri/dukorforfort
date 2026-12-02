@@ -10,6 +10,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
+import android.view.View
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.WindowManager
@@ -71,6 +73,9 @@ class WakeActivity : Activity() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val handler = Handler(Looper.getMainLooper())
+    private val blinker = Handler(Looper.getMainLooper())
+    /** Blinkar skylten just nu: takt och starttid (null = stilla). */
+    private var blinking: Pair<Int?, Long>? = null
     private var shownLimit: Int? = null
     /** Varningen är slut: stängs om en stund. */
     private var closing = false
@@ -108,6 +113,8 @@ class WakeActivity : Activity() {
                     shownLimit = limit
                     sign.setImageBitmap(SignPainter.signBitmap(this@WakeActivity, limit, px))
                 }
+                // Förvarningen: den kommande lägre skylten blinkar i takt med tickandet, som ovanpå andra appar.
+                blink(sign, if (!s.tooFast && s.aheadKmh != null) s.aheadBlinkMs to s.aheadSince else null)
                 speed.text = s.speedKmh?.toString() ?: "–"
                 speed.setTextColor(if (s.tooFast) RED else Color.WHITE)
                 val active = (s.tooFast || s.aheadKmh != null) && s.running
@@ -117,11 +124,32 @@ class WakeActivity : Activity() {
         }
     }
 
+    /** Blinkar [v] med takten och starttiden (null = stilla och synlig). */
+    private fun blink(v: View, want: Pair<Int?, Long>?) {
+        if (want == blinking) return
+        blinking = want
+        blinker.removeCallbacksAndMessages(null)
+        v.visibility = View.VISIBLE
+        if (want == null) return
+        val (blinkMs, since) = want
+        val period = (blinkMs ?: CALM_BLINK_MS).toLong()
+        val onMs = if (blinkMs == null) period / 2 else BLINK_ON_MS
+        blinker.post(object : Runnable {
+            override fun run() {
+                val phase = (SystemClock.elapsedRealtime() - since).mod(period)
+                val on = phase < onMs
+                v.visibility = if (on) View.VISIBLE else View.INVISIBLE
+                blinker.postDelayed(this, (if (on) onMs - phase else period - phase).coerceAtLeast(10L))
+            }
+        })
+    }
+
     override fun onResume() { super.onResume(); SignOverlay.appVisible = true; SignOverlay.hide(this) }
     override fun onPause() { SignOverlay.appVisible = false; super.onPause() }
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        blinker.removeCallbacksAndMessages(null)
         scope.cancel()
         super.onDestroy()
     }

@@ -1,6 +1,7 @@
 package se.dettmansfixeri.dukorforfort
 
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
@@ -44,7 +45,7 @@ class Beeper(private val audio: AudioManager? = null) {
         /** Pipets styrka. Rösterna är utjämnade till −16 LUFS och blev mycket svagare än ett pip för fullt (ca −10 dB). */
         private const val LEVEL = 0.3f
         /** Mediavolym under så här stor del av max: pipet går på larmvolymen i stället. */
-        private const val MEDIA_LOW = 0.4
+        private const val MEDIA_LOW = 0.5
         private val SIREN = Pattern(0, 0.0, 0, "siren utan paus")
 
         /** Lägsta tonen (1 km/h över). Tonen stiger ett halvtonsteg för varje km/h, upp till [TOP_OVER]. */
@@ -124,8 +125,10 @@ class Beeper(private val audio: AudioManager? = null) {
     var volume: Int? = null
     /** Ljudvägen (null = inställningen). Provlyssningen i inställningarna sätter den. */
     var output: BeepOutput? = null
-    private val level get() =
-        ((if (alarm) 1f else LEVEL) * (volume ?: SpeedTracker.settings.value.beepVolume) / 100f).coerceIn(0f, 1f)
+    /** Vanliga pipet i bilen medan larmet går i mobilen (null = inget). */
+    private var extra: AudioTrack? = null
+    private fun levelFor(asAlarm: Boolean) =
+        ((if (asAlarm) 1f else LEVEL) * (volume ?: SpeedTracker.settings.value.beepVolume) / 100f).coerceIn(0f, 1f)
 
     /** Tar in en ändrad volym direkt, även mitt i ett pip. */
     fun refresh() = duck(ducked)
@@ -141,30 +144,19 @@ class Beeper(private val audio: AudioManager? = null) {
             // Vanligt ljud: samma ljudväg som rösten (navigering). Som larm går pipet både till telefonen och bilens
             // Bluetooth, och när rösten startar kan Android byta väg så att första stavelsen försvinner.
             // Larm: larmvolymen, hörs även när mediavolymen är nere.
-            // Mediavolymen nerdragen under 40 %: pipet går som larm ändå, så att det hörs.
+            // Mediavolymen nerdragen under 50 %: pipet går som larm ändå, så att det hörs.
             alarm = wantAlarm()
-            val t = AudioTrack.Builder()
-                .setAudioAttributes(
-                    AudioAttributes.Builder().setUsage(if (alarm) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
-                )
-                .setAudioFormat(
-                    AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build()
-                )
-                .setTransferMode(AudioTrack.MODE_STATIC)
-                .setBufferSizeInBytes(pcm.size * 2)
-                .build()
-            t.write(pcm, 0, pcm.size)
-            t.setLoopPoints(0, pcm.size, -1)
-            t.setVolume(if (ducked) DUCK else level)
+            val t = build(pcm, alarm).also { track = it }
+            // Gick över till larm för att mediavolymen är nere: det vanliga pipet hörs i bilen samtidigt.
+            val e = if (alarm && (output ?: SpeedTracker.settings.value.beepOutput) != BeepOutput.ALARM)
+                build(pcm, false).also { extra = it } else null
             t.play()
-            track = t
+            e?.play()
             playing = p
             // Sänk musiken medan det piper. Den går upp igen när pipet slutar (se stop).
             if (focus == null) audio?.let { a ->
                 focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-                    .setAudioAttributes(t.audioAttributes)
+                    .setAudioAttributes((e ?: t).audioAttributes)
                     // Egen lyssnare: utan den räknar Android alla appens begäranden som en och samma,
                     // och när pipet slutade släpptes även röstens – musiken gick upp mitt i klippet.
                     .setOnAudioFocusChangeListener(focusListener).build()
@@ -174,6 +166,34 @@ class Beeper(private val audio: AudioManager? = null) {
             stop()
         }
     }
+
+    /** Ett spår som upprepar [pcm]. [asAlarm] = larmvolymen, bara i mobilens högtalare. */
+    private fun build(pcm: ShortArray, asAlarm: Boolean): AudioTrack {
+        val t = AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder().setUsage(if (asAlarm) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build()
+            )
+            .setTransferMode(AudioTrack.MODE_STATIC)
+            .setBufferSizeInBytes(pcm.size * 2)
+            .build()
+        // Larm: bara i mobilens egen högtalare. Spelas det även i bilen eller hörlurar räknar Android det som
+        // ett ljud och håller nere det till mediavolymen (skydd mot höga ljud i öronen) – då blir det svagt även i mobilen.
+        if (asAlarm) speaker()?.let { t.setPreferredDevice(it) }
+        t.write(pcm, 0, pcm.size)
+        t.setLoopPoints(0, pcm.size, -1)
+        t.setVolume(if (ducked) DUCK else levelFor(asAlarm))
+        return t
+    }
+
+    /** Mobilens inbyggda högtalare (null = hittas inte, då väljer Android själv). */
+    private fun speaker(): AudioDeviceInfo? = try {
+        audio?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+    } catch (e: Exception) { null }
 
     /** Larmvägen: vald i inställningarna, eller vanligt ljud med mediavolymen nerdragen. */
     private fun wantAlarm(): Boolean =
@@ -189,7 +209,8 @@ class Beeper(private val audio: AudioManager? = null) {
     /** Sänker volymen (t.ex. medan rösten pratar). */
     fun duck(on: Boolean) {
         ducked = on
-        try { track?.setVolume(if (on) DUCK else level) } catch (e: Exception) { }
+        try { track?.setVolume(if (on) DUCK else levelFor(alarm)) } catch (e: Exception) { }
+        try { extra?.setVolume(if (on) DUCK else levelFor(false)) } catch (e: Exception) { }
     }
     private var ducked = false
 
@@ -204,6 +225,9 @@ class Beeper(private val audio: AudioManager? = null) {
         try { track?.stop() } catch (e: Exception) { }
         track?.release()
         track = null
+        try { extra?.stop() } catch (e: Exception) { }
+        extra?.release()
+        extra = null
         playing = null
     }
 }
