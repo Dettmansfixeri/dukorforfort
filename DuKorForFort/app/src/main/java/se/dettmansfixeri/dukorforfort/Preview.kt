@@ -33,7 +33,8 @@ object Preview {
                     return@launch
                 }
             }
-            val b = Beeper().also { beeper = it; it.volume = volume; it.output = output }
+            // Med ljudhanteraren: provlyssningen byter också till larmljudet när mediavolymen är nere.
+            val b = Beeper(ctx.getSystemService(android.media.AudioManager::class.java)).also { beeper = it; it.volume = volume; it.output = output }
             for (over in steps) {
                 b.play(Beeper.pattern(over, tone = mode == SoundMode.TONE))
                 delay(1800)

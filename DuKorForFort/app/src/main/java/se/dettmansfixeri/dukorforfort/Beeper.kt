@@ -132,7 +132,8 @@ class Beeper(private val audio: AudioManager? = null) {
 
     /** Byter till mönstret (null = tyst). Gör inget om samma mönster redan spelas. */
     fun play(p: Pattern?) {
-        if (p == playing) return
+        // Samma mönster: gör inget, utom när mediavolymen dragits över eller under gränsen – då byts ljudvägen direkt.
+        if (p == playing && (p == null || alarm == wantAlarm())) return
         if (p == null) { stop(); return }
         stopTrack()   // byter mönster: musiken ligger kvar sänkt, ingen kort topp emellan
         try {
@@ -141,7 +142,7 @@ class Beeper(private val audio: AudioManager? = null) {
             // Bluetooth, och när rösten startar kan Android byta väg så att första stavelsen försvinner.
             // Larm: larmvolymen, hörs även när mediavolymen är nere.
             // Mediavolymen nerdragen under 40 %: pipet går som larm ändå, så att det hörs.
-            alarm = (output ?: SpeedTracker.settings.value.beepOutput) == BeepOutput.ALARM || (output == null && mediaLow())
+            alarm = wantAlarm()
             val t = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder().setUsage(if (alarm) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
@@ -173,6 +174,10 @@ class Beeper(private val audio: AudioManager? = null) {
             stop()
         }
     }
+
+    /** Larmvägen: vald i inställningarna, eller vanligt ljud med mediavolymen nerdragen. */
+    private fun wantAlarm(): Boolean =
+        (output ?: SpeedTracker.settings.value.beepOutput) == BeepOutput.ALARM || mediaLow()
 
     /** Står mediavolymen under [MEDIA_LOW] av max? (Utan [audio] vet vi inte: nej.) */
     private fun mediaLow(): Boolean = try {

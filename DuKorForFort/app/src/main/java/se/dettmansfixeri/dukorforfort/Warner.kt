@@ -126,8 +126,7 @@ class Warner(ctx: Context) {
     /** Förvarning om lägre gräns: tick-tick var [periodMs] (null = tyst). Hörs bara när ingen varning pågår. */
     fun clicks(periodMs: Int?) {
         val p = if (latestOver > 0 || !settings.beep) null else periodMs
-        if (p == clickPeriod) return
-        clickPeriod = p
+        clickPeriod = p   // samma takt: play gör inget, utom att byta ljudväg om mediavolymen ändrats
         clicker.play(p?.let { Beeper.click(it) })
     }
 
