@@ -43,6 +43,8 @@ class Beeper(private val audio: AudioManager? = null) {
         private const val DUCK = 0f
         /** Pipets styrka. Rösterna är utjämnade till −16 LUFS och blev mycket svagare än ett pip för fullt (ca −10 dB). */
         private const val LEVEL = 0.3f
+        /** Mediavolym under så här stor del av max: pipet går på larmvolymen i stället. */
+        private const val MEDIA_LOW = 0.4
         private val SIREN = Pattern(0, 0.0, 0, "siren utan paus")
 
         /** Lägsta tonen (1 km/h över). Tonen stiger ett halvtonsteg för varje km/h, upp till [TOP_OVER]. */
@@ -138,7 +140,8 @@ class Beeper(private val audio: AudioManager? = null) {
             // Vanligt ljud: samma ljudväg som rösten (navigering). Som larm går pipet både till telefonen och bilens
             // Bluetooth, och när rösten startar kan Android byta väg så att första stavelsen försvinner.
             // Larm: larmvolymen, hörs även när mediavolymen är nere.
-            alarm = (output ?: SpeedTracker.settings.value.beepOutput) == BeepOutput.ALARM
+            // Mediavolymen nerdragen under 40 %: pipet går som larm ändå, så att det hörs.
+            alarm = (output ?: SpeedTracker.settings.value.beepOutput) == BeepOutput.ALARM || (output == null && mediaLow())
             val t = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder().setUsage(if (alarm) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
@@ -170,6 +173,13 @@ class Beeper(private val audio: AudioManager? = null) {
             stop()
         }
     }
+
+    /** Står mediavolymen under [MEDIA_LOW] av max? (Utan [audio] vet vi inte: nej.) */
+    private fun mediaLow(): Boolean = try {
+        val a = audio ?: return false
+        val max = a.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        max > 0 && a.getStreamVolume(AudioManager.STREAM_MUSIC) < max * MEDIA_LOW
+    } catch (e: Exception) { false }
 
     /** Sänker volymen (t.ex. medan rösten pratar). */
     fun duck(on: Boolean) {
