@@ -72,9 +72,12 @@ class SpeedService : Service() {
                 SpeedTracker.state.map { it.limitKmh to it.manual }.distinctUntilChanged().collect { (limit, manual) ->
                     val prev = last
                     last = limit
-                    if (limit != null && prev != null && limit < prev && !manual &&
+                    if (limit != null && prev != null && limit != prev && !manual &&
                         SpeedTracker.settings.value.overlay && !SignOverlay.appVisible
-                    ) SignOverlay.show(this@SpeedService, limit)
+                    ) {
+                        if (limit < prev) SignOverlay.show(this@SpeedService, limit)
+                        else SignOverlay.raised(this@SpeedService, limit)   // höjd: liten skylt som tonar ut
+                    }
                 }
             }
             // Ovanpå andra appar (alltid med farten under): för fort = skylten som gäller. Annars förvarningen:

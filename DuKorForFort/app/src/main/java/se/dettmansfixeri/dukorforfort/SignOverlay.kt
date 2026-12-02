@@ -25,6 +25,7 @@ import android.widget.TextView
  *  - Förvarningen: när en lägre gräns närmar sig blinkar den kommande skylten i takt med tickandet,
  *    så länge förvarningen pågår.
  *  - När gränsen sänkts: den nya skylten syns stilla några sekunder och försvinner sedan.
+ *  - När gränsen höjts: en mindre skylt utan fart i 5 sekunder, som sedan tonar ut.
  * Fingret går igenom den. Kräver behörigheten "Visa ovanpå andra appar".
  */
 object SignOverlay {
@@ -32,6 +33,10 @@ object SignOverlay {
     /** Så länge skylten och farten ligger kvar när för fort eller förvarningen tagit slut. */
     private const val LINGER_MS = 3_000L
     private const val SIZE_DP = 150
+    /** Höjd gräns: mindre skylt, syns 5 s och tonar sedan ut på 1 s. */
+    private const val SMALL_DP = 90
+    private const val RAISED_MS = 5_000L
+    private const val FADE_MS = 1_000L
     private const val TOP_DP = 90
     private const val RED = 0xFFE53935.toInt()
     private const val WHITE = 0xFFFFFFFF.toInt()
@@ -65,6 +70,21 @@ object SignOverlay {
         stopAll(wm)
         if (!attach(app, wm, limit)) return
         handler.postDelayed({ stopAll(wm) }, SHOW_MS)
+    }
+
+    /**
+     * Gränsen har höjts: en mindre skylt utan fart, i [RAISED_MS], som sedan tonar ut.
+     * Visas bara när inget annat syns – för fort och förvarningen går före och tar bort den.
+     */
+    fun raised(ctx: Context, limit: Int) {
+        val app = ctx.applicationContext
+        val wm = app.getSystemService(WindowManager::class.java) ?: return
+        if (view != null) return
+        if (!attach(app, wm, limit, small = true)) return
+        val shown = view
+        handler.postDelayed({
+            shown?.animate()?.alpha(0f)?.setDuration(FADE_MS)?.withEndAction { if (view === shown) stopAll(wm) }
+        }, RAISED_MS)
     }
 
     /** För fort: skylten [limit] (null = inte för fort, tar bort den). Farten sätts med [speed]. */
@@ -130,16 +150,17 @@ object SignOverlay {
         t.setTextColor(if (tooFast) RED else WHITE)
     }
 
-    /** Lägger skylten på skärmen, med din fart under. */
-    private fun attach(app: Context, wm: WindowManager, limit: Int): Boolean {
+    /** Lägger skylten på skärmen, med din fart under ([small] = mindre skylt utan fart). */
+    private fun attach(app: Context, wm: WindowManager, limit: Int, small: Boolean = false): Boolean {
         if (!allowed(app)) return false
         val d = app.resources.displayMetrics.density
-        val px = (SIZE_DP * d).toInt()
+        val px = ((if (small) SMALL_DP else SIZE_DP) * d).toInt()
         val sign = ImageView(app).apply { setImageBitmap(SignPainter.signBitmap(app, limit, px)) }
         val root = LinearLayout(app).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             addView(sign, LinearLayout.LayoutParams(px, px))
+            if (small) return@apply
             val t = TextView(app).apply {
                 setTextColor(RED)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 72f)   // stort, ska gå att läsa med en snabb blick
