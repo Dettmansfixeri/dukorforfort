@@ -93,9 +93,48 @@ object EventLog {
         scope.launch {
             for (left in (AFTER_MS / 1000).toInt() downTo 1) { _countdown.value = left; delay(1000) }
             _countdown.value = 0
+            if (_picker.value == Picker.CHOOSE) _picker.value = Picker.NONE   // inget valt: sparas som "inget val"
             save(at, wall)
+            kind = null
             markAt = 0
         }
+    }
+
+    // ---------- Vad var fel? ----------
+    enum class Picker { NONE, CHOOSE, PLACE }
+    private val _picker = MutableStateFlow(Picker.NONE)
+    /** Rutan efter Markera: välj fel, eller vänta på "Skylten står HÄR". */
+    val picker: StateFlow<Picker> = _picker
+    private var kind: MarkKind? = null
+    private const val PLACE_MS = 60_000L
+
+    /** Markera med rutan där man väljer vad som var fel. */
+    fun markAndAsk() {
+        if (!started || markAt > 0) return
+        mark()
+        _picker.value = Picker.CHOOSE
+    }
+
+    /** Ett fel valt. "Fel plats för skylten": rutan byts mot "Skylten står HÄR" en minut. */
+    fun choose(k: MarkKind) {
+        kind = k
+        add("=== FEL: ${k.label} ===")
+        if (k == MarkKind.PLACE) {
+            _picker.value = Picker.PLACE
+            scope.launch { delay(PLACE_MS); if (_picker.value == Picker.PLACE) _picker.value = Picker.NONE }
+        } else _picker.value = Picker.NONE
+    }
+
+    /** Man passerar den riktiga skylten: platsen sparas i skyltar.csv. */
+    fun placeHere() {
+        _picker.value = Picker.NONE
+        kind = MarkKind.PLACE   // blir det en ny markering (den förra hann sparas) står felet i den också
+        sign("rätt plats för skylten")
+    }
+
+    fun closePicker() {
+        if (_picker.value == Picker.PLACE) add("=== HANN INTE ===")
+        _picker.value = Picker.NONE
     }
 
     private fun save(at: Long, wall: LocalDateTime) {
@@ -103,6 +142,7 @@ object EventLog {
         val head = buildString {
             appendLine("Du kör för fort, IDIOT! – markering ${wall.toLocalDate()} ${wall.toLocalTime().withNano(0)}")
             appendLine("App v${BuildConfig.VERSION_NAME} · ${s.vehicle.label}${if (s.trailer) " + släp" else ""} · marginal ${s.margin} · röst ${s.heckleOn.label}")
+            appendLine("Fel: ${kind?.label ?: "inget val"}")
             appendLine("Tid = sekunder från trycket (−30 … +15).")
             appendLine()
         }
@@ -127,14 +167,14 @@ object EventLog {
      * vad datan säger om gränsen nu och 10 s senare (så syns det om datans gränsbyte ligger på fel ställe).
      * Gör också en vanlig markering (30 s före, 15 s efter) om ingen pågår.
      */
-    fun sign() {
+    fun sign(note: String? = null) {
         if (!started) return
         val s = SpeedTracker.state.value
         val d = SpeedTracker.debug.value
         if (d.lat == null || d.lon == null) return
         val wall = LocalDateTime.now()
         val before = s.limitKmh
-        add("=== SKYLT HÄR === gräns i datan: ${before ?: "?"}")
+        add("=== SKYLT HÄR ===" + (note?.let { " ($it)" } ?: "") + " gräns i datan: ${before ?: "?"}")
         if (markAt == 0L) mark("(skylt)")
         scope.launch {
             delay(SIGN_CHECK_MS)
@@ -145,7 +185,8 @@ object EventLog {
                 wall.withNano(0).toString(),
                 "%.6f".format(java.util.Locale.ROOT, d.lat), "%.6f".format(java.util.Locale.ROOT, d.lon),
                 d.bearing?.toInt()?.toString() ?: "", s.speedKmh?.toString() ?: "", d.accuracy?.toInt()?.toString() ?: "",
-                before?.toString() ?: "", after?.toString() ?: "", (d.road ?: "").replace(';', ','),
+                before?.toString() ?: "", after?.toString() ?: "",
+                ((note?.let { "[$it] " } ?: "") + (d.road ?: "")).replace(';', ','),
             ).joinToString(";") + "\n")
             refresh()
         }

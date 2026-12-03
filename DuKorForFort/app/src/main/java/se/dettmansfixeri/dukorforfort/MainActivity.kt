@@ -804,8 +804,9 @@ fun SpeedScreen() {
         var signFlash by remember { mutableStateOf(false) }
         LaunchedEffect(signFlash) { if (signFlash) { kotlinx.coroutines.delay(1500); signFlash = false } }
         val pad = PaddingValues(horizontal = 10.dp)
+        MarkPicker()   // efter Markera: vad var fel? (sex stora knappar med bild)
         Button(
-            onClick = { EventLog.mark() }, enabled = state.running && left == 0, contentPadding = pad,
+            onClick = { EventLog.markAndAsk() }, enabled = state.running && left == 0, contentPadding = pad,
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFC62828), contentColor = Color.White,
                 disabledContainerColor = Color(0xFF5A2A2A), disabledContentColor = Color.White.copy(alpha = 0.8f)),
             modifier = Modifier.height(44.dp),
