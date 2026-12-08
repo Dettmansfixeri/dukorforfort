@@ -152,6 +152,9 @@ class Beeper(private val audio: AudioManager? = null) {
                 build(pcm, false).also { extra = it } else null
             t.play()
             e?.play()
+            // I markeringen syns vilken väg pipet tog och vad mobilen säger att mediavolymen är.
+            EventLog.note("PIP: ${p.text} · " + (if (alarm) "larm i mobilen" else "vanligt ljud") +
+                (if (e != null) " + vanligt i bilen" else "") + " · media ${mediaText()}")
             playing = p
             // Sänk musiken medan det piper. Den går upp igen när pipet slutar (se stop).
             if (focus == null) audio?.let { a ->
@@ -205,6 +208,11 @@ class Beeper(private val audio: AudioManager? = null) {
         val max = a.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         max > 0 && a.getStreamVolume(AudioManager.STREAM_MUSIC) < max * MEDIA_LOW
     } catch (e: Exception) { false }
+
+    /** Mediavolymen som mobilen anger den, t.ex. "6/15". */
+    private fun mediaText(): String = try {
+        audio?.let { "${it.getStreamVolume(AudioManager.STREAM_MUSIC)}/${it.getStreamMaxVolume(AudioManager.STREAM_MUSIC)}" } ?: "?"
+    } catch (e: Exception) { "?" }
 
     /** Sänker volymen (t.ex. medan rösten pratar). */
     fun duck(on: Boolean) {

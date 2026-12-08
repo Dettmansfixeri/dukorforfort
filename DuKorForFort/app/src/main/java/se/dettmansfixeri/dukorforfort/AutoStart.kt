@@ -122,7 +122,9 @@ object AutoStart {
         if (address == null || address != s.carAddress) return
         _car.value = null
         clearPause(ctx)
-        SpeedTracker.stopIfAuto()
+        // Inte direkt: Bluetooth kan släppa en stund mitt i körningen. Som när man kliver ur – stoppar
+        // bara om farten inte kommer tillbaka inom 2 min (eller man står still länge).
+        SpeedTracker.onVehicleExit()
     }
 
     private fun startService(ctx: Context) {

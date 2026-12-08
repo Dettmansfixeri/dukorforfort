@@ -444,6 +444,14 @@ fun SettingsDialog(current: Settings, onDone: (Settings) -> Unit, onDismiss: () 
                         SwitchRow("Förvarna när jag gasar på", "Varnar redan när du är på väg över gränsen, innan du är där", s.gasWarn) {
                             s = s.copy(gasWarn = it)
                         }
+                        SwitchRow("Förvarna om lägre gräns",
+                            "Säger t.ex. \"Nu blir det 40 här framme\" när det är dags att släppa gasen inför en lägre gräns (tickar om rösten inte går)", s.ahead) { s = s.copy(ahead = it) }
+                        if (s.ahead) {
+                            Column(Modifier.padding(start = 16.dp)) {
+                                SwitchRow("Lär dig bilens inbromsning",
+                                    "Mäter hur fort bilen tappar fart när du släpper gasen", s.learnBrake) { s = s.copy(learnBrake = it) }
+                            }
+                        }
                     }
 
                     SettingsPage.SOUND -> {
@@ -527,14 +535,6 @@ fun SettingsDialog(current: Settings, onDone: (Settings) -> Unit, onDismiss: () 
                         SwitchRow("Testfunktioner", "Saker som provas. De kan ha fel.", s.tests) { s = s.copy(tests = it) }
                         if (s.tests) {
                             Column(Modifier.padding(start = 16.dp)) {
-                                SwitchRow("Förvarna om lägre gräns (TEST)",
-                                    "Säger t.ex. \"Nu blir det 40 här framme\" när det är dags att släppa gasen inför en lägre gräns (tickar om rösten inte går)", s.testAhead) { s = s.copy(testAhead = it) }
-                                if (s.testAhead) {
-                                    Column(Modifier.padding(start = 16.dp)) {
-                                        SwitchRow("Lär dig bilens inbromsning",
-                                            "Mäter hur fort bilen tappar fart när du släpper gasen", s.testLearnBrake) { s = s.copy(testLearnBrake = it) }
-                                    }
-                                }
                                 SwitchRow("Visa vad appen tror (TEST)",
                                     "T.ex. \"Landar på 73 km/h\" eller \"50 om 230 m – släpp om 80 m\"", s.testShowGuess) { s = s.copy(testShowGuess = it) }
                             }

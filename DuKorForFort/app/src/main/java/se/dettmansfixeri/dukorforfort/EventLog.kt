@@ -73,6 +73,9 @@ object EventLog {
         }
     }
 
+    /** En rad i loggen utifrån (syns i nästa markering). */
+    fun note(text: String) { if (started) add(text) }
+
     private fun add(text: String) {
         val now = SystemClock.elapsedRealtime()
         rows.addLast(Row(now, text))

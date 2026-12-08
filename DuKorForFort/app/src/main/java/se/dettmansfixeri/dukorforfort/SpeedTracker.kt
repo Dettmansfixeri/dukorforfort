@@ -97,8 +97,10 @@ data class Settings(
     val gasWarn: Boolean = false,
     /** Huvudbrytaren för testfunktioner. Av = alla testfunktioner av (valen sparas ändå). */
     val tests: Boolean = false,
-    val testAhead: Boolean = false,
-    val testLearnBrake: Boolean = false,
+    /** Förvarning om lägre gräns (förut en testfunktion, nu på från början). */
+    val ahead: Boolean = true,
+    /** Lär sig bilens inbromsning till förvarningen. */
+    val learnBrake: Boolean = true,
     val testShowGuess: Boolean = false,
     /** Rund skylt ovanpå andra appar när gränsen sänks. */
     val overlay: Boolean = false,
@@ -110,10 +112,10 @@ data class Settings(
     /** Var pipet går ut: vanliga ljudet (som rösten) eller som larm. */
     val beepOutput: BeepOutput = BeepOutput.NORMAL,
 ) {
-    val aheadOn get() = tests && testAhead
-    val learnBrakeOn get() = aheadOn && testLearnBrake
+    val aheadOn get() = ahead
+    val learnBrakeOn get() = aheadOn && learnBrake
     val showGuessOn get() = tests && testShowGuess
-    val anyTestOn get() = aheadOn || showGuessOn
+    val anyTestOn get() = showGuessOn
     /** Tyst läge: musiken pausas i stället för pip (piper bara om ingen musik spelas). Ingen röst. */
     val silentOn get() = beep && sound == SoundMode.SILENT
     /** Rösten, utom i tyst läge. */
@@ -282,8 +284,9 @@ object SpeedTracker {
             sound = SoundMode.fromName(p.getString("ljud", null)),
             gasWarn = p.getBoolean("forvarna_gas", false),
             tests = p.getBoolean("test", false),
-            testAhead = p.getBoolean("test_lagre_grans", false),
-            testLearnBrake = p.getBoolean("test_inbromsning", false),
+            // Nya namn: på från början även för den som hade testvalen av.
+            ahead = p.getBoolean("forvarna_lagre", true),
+            learnBrake = p.getBoolean("lar_inbromsning", true),
             testShowGuess = p.getBoolean("test_visa", false),
             overlay = p.getBoolean("overlay", false),
             wakeScreen = p.getBoolean("tand_skarm", true),
@@ -303,7 +306,7 @@ object SpeedTracker {
             .putInt("marginal", s.margin).putBoolean("pip", s.beep).putBoolean("vibrera", s.vibrate).putString("forolampning", s.heckle.name)
             .putString("auto", s.auto.name).putString("bil_adress", s.carAddress).putString("bil_namn", s.carName)
             .putString("ljud", s.sound.name).putBoolean("forvarna_gas", s.gasWarn).putBoolean("test", s.tests)
-            .putBoolean("test_lagre_grans", s.testAhead).putBoolean("test_inbromsning", s.testLearnBrake)
+            .putBoolean("forvarna_lagre", s.ahead).putBoolean("lar_inbromsning", s.learnBrake)
             .putBoolean("test_visa", s.testShowGuess).putBoolean("overlay", s.overlay).putBoolean("tand_skarm", s.wakeScreen)
             .putInt("pip_volym", s.beepVolume).putInt("rost_volym", s.voiceVolume).putString("pip_utgang", s.beepOutput.name)
             .apply()

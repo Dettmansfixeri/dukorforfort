@@ -34,13 +34,16 @@ import kotlinx.coroutines.launch
 object WakeScreen {
     /** Varningen som pågår har redan tänt skärmen. */
     private var done = false
+    private var logged = false
 
     fun update(ctx: Context, s: UiState) {
         val active = SpeedTracker.settings.value.wakeScreen && !s.manual && s.limitKmh != null &&
             (s.tooFast || s.aheadKmh != null)
-        if (!active) { done = false; return }
+        if (!active) { done = false; logged = false; return }
         if (done) return
         val pm = ctx.getSystemService(PowerManager::class.java) ?: return
+        // I markeringen syns varför skärmen tändes eller inte.
+        if (!logged) { logged = true; EventLog.note("SKÄRM: varning, skärmen " + if (pm.isInteractive) "redan tänd" else "släckt – tänds") }
         if (pm.isInteractive) return   // skärmen är redan tänd: skylten ovanpå andra appar räcker
         done = true
         val app = ctx.applicationContext
@@ -48,15 +51,16 @@ object WakeScreen {
             try {
                 app.startActivity(Intent(app, WakeActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+                EventLog.note("SKÄRM: bad om skylten på låsskärmen")
                 return
-            } catch (e: Exception) { }
-        }
+            } catch (e: Exception) { EventLog.note("SKÄRM: fick inte visa skylten: ${e.javaClass.simpleName}") }
+        } else EventLog.note("SKÄRM: \"Visa ovanpå andra appar\" saknas – tänder bara skärmen")
         // Utan tillåtelse: tänd bara skärmen en stund.
         try {
             @Suppress("DEPRECATION")
             pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "DuKorForFort:varning")
                 .acquire(10_000L)
-        } catch (e: Exception) { }
+        } catch (e: Exception) { EventLog.note("SKÄRM: kunde inte tända: ${e.javaClass.simpleName}") }
     }
 }
 
@@ -86,6 +90,7 @@ class WakeActivity : Activity() {
         else @Suppress("DEPRECATION") window.addFlags(
             WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        EventLog.note("SKÄRM: skylten på låsskärmen öppnad")
 
         val d = resources.displayMetrics.density
         val px = (SIZE_DP * d).toInt()
