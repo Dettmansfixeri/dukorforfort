@@ -846,10 +846,6 @@ fun SpeedScreen() {
             OutlinedButton(onClick = { setMargin(settings.margin + 1) }, enabled = settings.margin < settings.vehicle.maxMargin,
                 contentPadding = PaddingValues(horizontal = 8.dp), modifier = Modifier.height(44.dp)) { Text("+1", color = Color.White) }
         }
-        // Krysset: tillbaka till vanliga framsidan (testfunktionerna av).
-        TextButton(onClick = { SpeedTracker.setSettings(ctx, settings.copy(tests = false)) }) {
-            Text("✕  Lämna testläget", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = DevCyan)
-        }
     }
 
     @Composable
@@ -875,6 +871,12 @@ fun SpeedScreen() {
             IconButton(onClick = { showSettings = true }, modifier = Modifier.align(Alignment.TopStart)) {
                 IkonBild(Ikon.KUGGE, 28, Color.White.copy(alpha = 0.8f))
             }
+            // Krysset för att lämna testläget: under kugghjulet, långt från Markera och de andra knapparna.
+            if (dev) TextButton(
+                onClick = { SpeedTracker.setSettings(ctx, settings.copy(tests = false)) },
+                contentPadding = PaddingValues(horizontal = 6.dp),
+                modifier = Modifier.align(Alignment.TopStart).padding(top = 48.dp),
+            ) { Text("✕ Test", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = DevCyan) }
             // Fordon och marginal, t.ex. "Personbil, +1 km/h", i en ruta vars färg visar marginalen.
             // Stående: egen rad under kugghjulet och knappen (annars krockar den med "Avaktivera mätning").
             // Tryck på rutan: lista med fordonstyperna, välj så stängs den.
