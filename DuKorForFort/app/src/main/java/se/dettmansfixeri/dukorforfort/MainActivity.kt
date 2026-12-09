@@ -535,6 +535,8 @@ fun SettingsDialog(current: Settings, onDone: (Settings) -> Unit, onDismiss: () 
                         SwitchRow("Testfunktioner", "Saker som provas. De kan ha fel.", s.tests) { s = s.copy(tests = it) }
                         if (s.tests) {
                             Column(Modifier.padding(start = 16.dp)) {
+                                SwitchRow("Viloläge (TEST)",
+                                    "När appen startat av sig själv: står bilen still i 10 min stängs GPS:en av i stället för hela mätningen. Den vaknar när mobilen känner rörelse.", s.testRest) { s = s.copy(testRest = it) }
                                 SwitchRow("Visa vad appen tror (TEST)",
                                     "T.ex. \"Landar på 73 km/h\" eller \"50 om 230 m – släpp om 80 m\"", s.testShowGuess) { s = s.copy(testShowGuess = it) }
                             }
@@ -654,13 +656,13 @@ fun warningBackground(tooFast: Boolean): Color {
  * men platsen hålls så att skylten inte hoppar. Testsidan: fem tryck på nollan i skylten.
  */
 @Composable
-fun SignBlock(state: UiState, signSize: androidx.compose.ui.unit.Dp, onSecret: (() -> Unit)? = null) {
+fun SignBlock(state: UiState, signSize: androidx.compose.ui.unit.Dp, onLeft: (() -> Unit)? = null, onSecret: (() -> Unit)? = null) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         val ahead = state.aheadKmh.takeIf { !state.tooFast }
         // Fast storlek: den större kommande skylten sticker ut utan att något flyttar sig.
         Box(Modifier.size(signSize), contentAlignment = Alignment.Center) {
             // GPS tappad: skylten i färg med "?" (mätningen är på och väntar). Avaktiverad: hela sidan blir grå.
-        SpeedSign(if (state.limitStale) null else state.limitKmh, false, signSize, onSecret, dev = state.manual)
+        SpeedSign(if (state.limitStale) null else state.limitKmh, false, signSize, onSecret, dev = state.manual, onLeft = onLeft)
             // Påhittad gräns: ett svagt "DEV" ovanför skylten.
             if (state.manual) Text("DEV", fontSize = 16.sp, fontWeight = FontWeight.Black, color = Color.White.copy(alpha = 0.35f),
                 modifier = Modifier.align(Alignment.TopCenter).offset(y = (-22).dp))
@@ -818,6 +820,9 @@ fun SpeedScreen() {
         ) { Text(if (signFlash) "Sparad ✓" else "Skylt här" + if (signs > 0) " ($signs)" else "", fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
     }
 
+    // Fem tryck till vänster om nollan i skylten: testläget på (krysset under skylten stänger det).
+    val testOn: () -> Unit = { SpeedTracker.setSettings(ctx, SpeedTracker.settings.value.copy(tests = true)) }
+
     @Composable
     fun DevUnderSign() {
         // En rad: −10, Markera, Skylt här, +10 (−10/+10 = påhittad gräns).
@@ -830,6 +835,21 @@ fun SpeedScreen() {
                 modifier = Modifier.height(44.dp)) { Text("+10", color = Color.White) }
         }
         if (state.manual) TextButton(onClick = { SpeedTracker.clearManual() }) { Text("Tillbaka till riktig gräns", color = DevCyan) }
+        // Marginalen, samma inställning som under Varning. Ligger kvar när testläget stängs.
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(top = 4.dp)) {
+            fun setMargin(m: Int) = SpeedTracker.setSettings(ctx, settings.copy(margin = m))
+            OutlinedButton(onClick = { setMargin(settings.margin - 1) }, enabled = settings.margin > SpeedTracker.MIN_MARGIN,
+                contentPadding = PaddingValues(horizontal = 8.dp), modifier = Modifier.height(44.dp)) { Text("−1", color = Color.White) }
+            Text("Marginal " + (if (settings.margin > 0) "+${settings.margin}" else "${settings.margin}"),
+                fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            OutlinedButton(onClick = { setMargin(settings.margin + 1) }, enabled = settings.margin < settings.vehicle.maxMargin,
+                contentPadding = PaddingValues(horizontal = 8.dp), modifier = Modifier.height(44.dp)) { Text("+1", color = Color.White) }
+        }
+        // Krysset: tillbaka till vanliga framsidan (testfunktionerna av).
+        TextButton(onClick = { SpeedTracker.setSettings(ctx, settings.copy(tests = false)) }) {
+            Text("✕  Lämna testläget", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = DevCyan)
+        }
     }
 
     @Composable
@@ -887,7 +907,7 @@ fun SpeedScreen() {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        SignBlock(state, if (dev) 120.dp else 150.dp) { showTest = true }
+                        SignBlock(state, if (dev) 120.dp else 150.dp, onLeft = testOn) { showTest = true }
                         if (dev) DevUnderSign()
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -902,7 +922,7 @@ fun SpeedScreen() {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    SignBlock(state, if (dev) 152.dp else 190.dp) { showTest = true }
+                    SignBlock(state, if (dev) 152.dp else 190.dp, onLeft = testOn) { showTest = true }
                     if (dev) DevUnderSign()
                     Spacer(Modifier.height(if (dev) 8.dp else 24.dp))
                     SpeedBlock(state, if (dev) 98.sp else 140.sp)

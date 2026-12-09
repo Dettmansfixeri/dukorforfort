@@ -2,6 +2,10 @@ package se.dettmansfixeri.dukorforfort
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorManager
+import android.hardware.TriggerEvent
+import android.hardware.TriggerEventListener
 import android.location.GnssStatus
 import android.location.Location
 import android.location.LocationListener
@@ -50,6 +54,8 @@ data class UiState(
     val aheadSince: Long = 0L,
     /** Gränsen är påhittad i utvecklarläget (−10 / +10), inte vägens. */
     val manual: Boolean = false,
+    /** Viloläget: GPS:en avstängd medan bilen står still, vaknar när mobilen känner rörelse. */
+    val resting: Boolean = false,
 )
 
 enum class SoundMode(val label: String) {
@@ -102,6 +108,8 @@ data class Settings(
     /** Lär sig bilens inbromsning till förvarningen. */
     val learnBrake: Boolean = true,
     val testShowGuess: Boolean = false,
+    /** Testfunktionen Viloläge: i stället för att stängas av efter 10 min stilla vilar mätningen. */
+    val testRest: Boolean = false,
     /** Rund skylt ovanpå andra appar när gränsen sänks. */
     val overlay: Boolean = false,
     /** Tänd skärmen när man kör för fort eller en lägre gräns närmar sig (skylten syns över låsskärmen). */
@@ -116,6 +124,7 @@ data class Settings(
     val learnBrakeOn get() = aheadOn && learnBrake
     val showGuessOn get() = tests && testShowGuess
     val anyTestOn get() = showGuessOn
+    val restOn get() = tests && testRest
     /** Tyst läge: musiken pausas i stället för pip (piper bara om ingen musik spelas). Ingen röst. */
     val silentOn get() = beep && sound == SoundMode.SILENT
     /** Rösten, utom i tyst läge. */
@@ -233,7 +242,7 @@ object SpeedTracker {
     }
 
     private fun checkGps() {
-        if (!_state.value.running || simulating) return
+        if (!_state.value.running || simulating || resting) return
         gpsVoice()
         if (gpsLost) return
         val since = if (lastFix == null) null else SystemClock.elapsedRealtime() - lastFixAt
@@ -288,6 +297,7 @@ object SpeedTracker {
             ahead = p.getBoolean("forvarna_lagre", true),
             learnBrake = p.getBoolean("lar_inbromsning", true),
             testShowGuess = p.getBoolean("test_visa", false),
+            testRest = p.getBoolean("test_vila", false),
             overlay = p.getBoolean("overlay", false),
             wakeScreen = p.getBoolean("tand_skarm", true),
             beepVolume = p.getInt("pip_volym", 100).coerceIn(BEEP_VOLUME),
@@ -307,7 +317,7 @@ object SpeedTracker {
             .putString("auto", s.auto.name).putString("bil_adress", s.carAddress).putString("bil_namn", s.carName)
             .putString("ljud", s.sound.name).putBoolean("forvarna_gas", s.gasWarn).putBoolean("test", s.tests)
             .putBoolean("forvarna_lagre", s.ahead).putBoolean("lar_inbromsning", s.learnBrake)
-            .putBoolean("test_visa", s.testShowGuess).putBoolean("overlay", s.overlay).putBoolean("tand_skarm", s.wakeScreen)
+            .putBoolean("test_visa", s.testShowGuess).putBoolean("test_vila", s.testRest).putBoolean("overlay", s.overlay).putBoolean("tand_skarm", s.wakeScreen)
             .putInt("pip_volym", s.beepVolume).putInt("rost_volym", s.voiceVolume).putString("pip_utgang", s.beepOutput.name)
             .apply()
         _settings.value = s
@@ -383,6 +393,7 @@ object SpeedTracker {
         startedAt = now
         lastMovingAt = now
         exitAt = null
+        resting = false; wokeAt = null; armKmh = AUTO_ARM_KMH
         _state.value = UiState(running = true, waiting = !armed, auto = auto,
             status = if (auto) waitingText() else "Väntar på GPS…")
 
@@ -405,12 +416,83 @@ object SpeedTracker {
             while (isActive) { delay(1_000); checkGps() }
         }
         // Stänger av en automatiskt startad bevakning när resan verkar slut.
+        // Viloläget (test): står bilen still vilar mätningen i stället, den stängs bara när man lämnat bilen.
         watchdogJob = scope.launch {
             while (isActive) {
                 delay(15_000)
-                if (autoStarted && shouldAutoStop(System.currentTimeMillis())) requestStop()
+                if (!autoStarted) continue
+                val now = System.currentTimeMillis()
+                if (_settings.value.restOn) {
+                    if (exitAt?.let { now - it > 2 * MIN } == true) requestStop()
+                    else if (!resting) restCheck(now)
+                } else if (shouldAutoStop(now)) requestStop()
             }
         }
+    }
+
+    // ---------- Viloläget ----------
+    private var resting = false
+    /** När mätningen senast vaknade ur vilan (null = har inte vilat). */
+    private var wokeAt: Long? = null
+    /** Farten som visar att man kör: 20 km/h, eller 10 när appen vet att man sitter i bilen. */
+    private var armKmh = AUTO_ARM_KMH
+    private val trigger = object : TriggerEventListener() {
+        override fun onTrigger(event: TriggerEvent?) { wake("rörelsesensorn") }
+    }
+
+    private fun motionSensor(): Pair<SensorManager, Sensor>? {
+        val sm = prefsCtx?.getSystemService(SensorManager::class.java) ?: return null
+        val s = sm.getDefaultSensor(Sensor.TYPE_SIGNIFICANT_MOTION) ?: return null
+        return sm to s
+    }
+
+    /** Står still i 10 min (2 min efter att ha vaknat utan att köra iväg): vila. */
+    private fun restCheck(now: Long) {
+        val limit = if (wokeAt?.let { lastMovingAt <= it } == true) 2 * MIN else 10 * MIN
+        if (now - lastMovingAt > limit) goRest()
+    }
+
+    private fun goRest() {
+        val (sm, sensor) = motionSensor() ?: run {
+            lastMovingAt = System.currentTimeMillis()
+            EventLog.note("VILA: mobilen saknar rörelsesensor – GPS:en är kvar på")
+            return
+        }
+        if (!sm.requestTriggerSensor(trigger, sensor)) {
+            lastMovingAt = System.currentTimeMillis()
+            EventLog.note("VILA: rörelsesensorn gick inte att slå på – GPS:en är kvar på")
+            return
+        }
+        resting = true
+        locationManager?.removeUpdates(listener)
+        warner?.update(0, _settings.value)
+        warner?.clicks(null)
+        _state.update { it.copy(speedKmh = null, tooFast = false, aheadKmh = null, resting = true, waiting = true,
+            status = "Vilar – vaknar när bilen rör sig") }
+        EventLog.note("VILA: står still – GPS:en av, väntar på rörelse")
+    }
+
+    /** Sitter man i bilen enligt Bluetooth eller rörelseavkänningen? */
+    private fun inCar() = AutoStart.carConnected.value != null || AutoStart.activity.value == "I fordon"
+
+    /** Rörelse känd (sensorn, bilens Bluetooth eller "i fordon"): GPS:en på igen. */
+    @SuppressLint("MissingPermission")
+    fun wake(source: String) {
+        if (!resting) return
+        resting = false
+        motionSensor()?.let { (sm, s) -> sm.cancelTriggerSensor(trigger, s) }
+        val now = System.currentTimeMillis()
+        wokeAt = now
+        lastMovingAt = now
+        startedAt = now
+        val car = inCar()
+        armKmh = if (car) 10 else AUTO_ARM_KMH
+        armed = false
+        lastFix = null; gpsLost = false; gpsSaid = null; gpsPending = null
+        try { locationManager?.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, listener, Looper.getMainLooper()) }
+        catch (e: Exception) { }
+        _state.update { it.copy(resting = false, waiting = true, status = waitingText()) }
+        EventLog.note("VILA: vaknade av $source – " + if (car) "i bilen, varnar från 10 km/h" else "väntar på $AUTO_ARM_KMH km/h")
     }
 
     private fun waitingText() = "Startad automatiskt – bevakar när du kör över $AUTO_ARM_KMH km/h"
@@ -434,6 +516,8 @@ object SpeedTracker {
     }
 
     fun stop() {
+        if (resting) motionSensor()?.let { (sm, s) -> sm.cancelTriggerSensor(trigger, s) }
+        resting = false; wokeAt = null
         manualKmh = null
         locationManager?.removeUpdates(listener)
         try { locationManager?.unregisterGnssStatusCallback(gnss) } catch (e: Exception) { }
@@ -454,7 +538,7 @@ object SpeedTracker {
         val speed = if (loc.hasSpeed()) (loc.speed * 3.6f).roundToInt() else null
         val now = System.currentTimeMillis()
         if ((speed ?: 0) >= 10) lastMovingAt = now
-        if ((speed ?: 0) >= AUTO_ARM_KMH) { armed = true; exitAt = null }
+        if ((speed ?: 0) >= armKmh) { armed = true; exitAt = null }
         _debug.update {
             it.copy(accuracy = if (loc.hasAccuracy()) loc.accuracy else null,
                 lat = loc.latitude, lon = loc.longitude, fixTime = now,

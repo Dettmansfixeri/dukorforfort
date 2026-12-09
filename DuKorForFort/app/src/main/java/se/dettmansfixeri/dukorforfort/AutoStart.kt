@@ -101,6 +101,7 @@ object AutoStart {
     fun vehicleEnter(ctx: Context, test: Boolean = false) {
         _activity.value = "I fordon"
         if (!test && (settings(ctx).auto != AutoMode.DRIVING || isPaused(ctx))) return
+        SpeedTracker.wake("rörelseavkänningen (i fordon)")   // vilar mätningen: vakna
         startService(ctx)
     }
 
@@ -114,6 +115,7 @@ object AutoStart {
         val s = settings(ctx)
         if (address == null || address != s.carAddress) return
         _car.value = name ?: s.carName ?: address
+        SpeedTracker.wake("bilens Bluetooth")   // vilar mätningen: vakna
         if (s.auto == AutoMode.CAR && !isPaused(ctx)) startService(ctx)
     }
 

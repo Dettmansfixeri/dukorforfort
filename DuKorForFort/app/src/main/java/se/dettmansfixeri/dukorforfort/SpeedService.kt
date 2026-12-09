@@ -59,7 +59,7 @@ class SpeedService : Service() {
             val nm = getSystemService(NotificationManager::class.java)
             watchJob = scope.launch {
                 SpeedTracker.state
-                    .map { listOf(it.speedKmh, it.limitKmh, it.tooFast, it.waiting, it.auto, it.running) }
+                    .map { listOf(it.speedKmh, it.limitKmh, it.tooFast, it.waiting, it.auto, it.running, it.resting) }
                     .distinctUntilChanged()
                     .collect {
                         if (SpeedTracker.state.value.running)
@@ -148,11 +148,13 @@ class SpeedService : Service() {
         val limit = s.limitKmh?.let { "Gräns $it" } ?: "Gräns okänd"
         val title = when {
             s.tooFast -> "Du kör för fort, IDIOT!"
+            s.resting -> "Vilar"
             s.waiting -> "Väntar på fart…"
             else -> speed
         }
         val text = when {
             s.tooFast -> "$speed · $limit"
+            s.resting -> "GPS:en är av medan bilen står still – vaknar när den rör sig"
             s.waiting -> "Bevakar när du kör över ${SpeedTracker.AUTO_ARM_KMH} km/h"
             else -> limit
         }

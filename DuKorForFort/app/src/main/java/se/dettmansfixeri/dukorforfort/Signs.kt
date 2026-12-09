@@ -66,6 +66,16 @@ object SignPainter {
         return (right - last - 4f * u)..(right + 6f * u)
     }
 
+    /** Området till vänster om sista siffran i skylten (t.ex. 7:an i 70, "10" i 100). */
+    fun signLeftRange(size: Float, text: String, tf: Typeface?): ClosedFloatingPointRange<Float> {
+        val u = size / 100f
+        val p = signTextPaint(u, text, tf)
+        val full = p.measureText(text)
+        val leftEdge = 50f * u - full / 2f
+        val lastStart = leftEdge + full - p.measureText(text.takeLast(1))
+        return (leftEdge - 6f * u)..(lastStart - 4f * u)
+    }
+
     private fun platePaint(u: Float, text: String, tf: Typeface?) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = tf
         color = android.graphics.Color.BLACK
@@ -123,12 +133,34 @@ private fun secretTaps(key: Any?, onSecret: (() -> Unit)?, hit: (x: Float, width
     }
 }
 
-/** Hastighetsskylten. Fem tryck på sista siffran (nollan) anropar [onSecret]. */
+/**
+ * Hastighetsskylten. Fem tryck på sista siffran (nollan) anropar [onSecret]. Fem tryck till vänster
+ * om nollan (oavsett siffra) anropar [onLeft] – testläget.
+ */
 @Composable
-fun SpeedSign(limit: Int?, stale: Boolean, size: Dp = 190.dp, onSecret: (() -> Unit)? = null, dev: Boolean = false) {
+fun SpeedSign(limit: Int?, stale: Boolean, size: Dp = 190.dp, onSecret: (() -> Unit)? = null, dev: Boolean = false,
+              onLeft: (() -> Unit)? = null) {
     val tf = rememberTratex()
     val text = limit?.toString() ?: "?"
-    val tap = secretTaps(text, onSecret) { x, w -> x in SignPainter.signLastCharRange(w, text, tf) }
+    // Ett och samma tryckläsande för båda områdena (två ovanpå varandra tar trycken från varandra).
+    val lastTaps = remember { ArrayDeque<Long>() }
+    val leftTaps = remember { ArrayDeque<Long>() }
+    fun count(taps: ArrayDeque<Long>, action: (() -> Unit)?) {
+        if (action == null) return
+        val now = SystemClock.uptimeMillis()
+        taps.addLast(now)
+        while (now - taps.first() > 10_000) taps.removeFirst()
+        if (taps.size >= 5) { taps.clear(); action() }
+    }
+    val tap = if (onSecret == null && onLeft == null) Modifier else Modifier.pointerInput(text, onSecret != null, onLeft != null) {
+        detectTapGestures { pos ->
+            val w = this.size.width.toFloat()
+            when {
+                pos.x in SignPainter.signLastCharRange(w, text, tf) -> count(lastTaps, onSecret)
+                text.length >= 2 && pos.x in SignPainter.signLeftRange(w, text, tf) -> count(leftTaps, onLeft)
+            }
+        }
+    }
     androidx.compose.foundation.Canvas(Modifier.size(size).then(tap)) {
         SignPainter.drawSpeedSign(
             drawContext.canvas.nativeCanvas, this.size.width, limit?.toString() ?: "?", tf,
