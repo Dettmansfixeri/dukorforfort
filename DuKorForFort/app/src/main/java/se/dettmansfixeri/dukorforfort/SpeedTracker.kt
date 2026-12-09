@@ -452,6 +452,7 @@ object SpeedTracker {
         if (now - lastMovingAt > limit) goRest()
     }
 
+    // Viloläget stänger bara GPS:en. Rörelsesensorn väcker den igen när bilen rör sig.
     private fun goRest() {
         val (sm, sensor) = motionSensor() ?: run {
             lastMovingAt = System.currentTimeMillis()
