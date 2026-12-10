@@ -308,6 +308,9 @@ class Heckler(ctx: Context) {
 
     /** Spelar ett slumpat klipp för [text]. Falskt om frasen inte finns inspelad. */
     private fun playClip(text: String, interrupt: Boolean = false, voice: String? = null, volume: Int? = null): Boolean {
+        // Under ett samtal pratar rösten inte: den kan flytta samtalet från bilen till mobilen.
+        // Förvarningen tickar då i stället (pipet går i samtalsljudet).
+        if (Beeper.inCall(audio)) { VoicePack.lastPlay.value = "Samtal pågår – tyst: $text"; return false }
         val all = VoicePack.clips(text)
         // Samma röst som förra klippet om det önskas, annars inte exakt samma inspelning två gånger i rad.
         val f: File = (voice?.let { v -> all.filter { VoicePack.voiceOf(it) == v } }.orEmpty()

@@ -48,6 +48,11 @@ class Beeper(private val audio: AudioManager? = null) {
         private const val MEDIA_LOW = 0.5
         private val SIREN = Pattern(0, 0.0, 0, "siren utan paus")
 
+        /** Pågår ett samtal (vanligt eller via app, t.ex. WhatsApp)? */
+        fun inCall(a: AudioManager?): Boolean = try {
+            a?.mode == AudioManager.MODE_IN_CALL || a?.mode == AudioManager.MODE_IN_COMMUNICATION
+        } catch (e: Exception) { false }
+
         /** Lägsta tonen (1 km/h över). Tonen stiger ett halvtonsteg för varje km/h, upp till [TOP_OVER]. */
         private const val BASE_HZ = 660.0
         private const val TOP_OVER = 24
@@ -121,6 +126,8 @@ class Beeper(private val audio: AudioManager? = null) {
     private var playing: Pattern? = null
     /** Spelas pipet som larm (ingen röst)? Då full styrka, larmvolymen styr. */
     private var alarm = false
+    /** Spelas pipet i samtalsljudet (samtal pågår)? */
+    private var call = false
     /** Volym i procent av standard (null = inställningen). Provlyssningen i inställningarna sätter den. */
     var volume: Int? = null
     /** Ljudvägen (null = inställningen). Provlyssningen i inställningarna sätter den. */
@@ -136,7 +143,8 @@ class Beeper(private val audio: AudioManager? = null) {
     /** Byter till mönstret (null = tyst). Gör inget om samma mönster redan spelas. */
     fun play(p: Pattern?) {
         // Samma mönster: gör inget, utom när mediavolymen dragits över eller under gränsen – då byts ljudvägen direkt.
-        if (p == playing && (p == null || alarm == wantAlarm())) return
+        // Samma sak när ett samtal börjar eller slutar.
+        if (p == playing && (p == null || (alarm == wantAlarm() && call == inCall(audio)))) return
         if (p == null) { stop(); return }
         stopTrack()   // byter mönster: musiken ligger kvar sänkt, ingen kort topp emellan
         try {
@@ -145,7 +153,11 @@ class Beeper(private val audio: AudioManager? = null) {
             // Bluetooth, och när rösten startar kan Android byta väg så att första stavelsen försvinner.
             // Larm: larmvolymen, hörs även när mediavolymen är nere.
             // Mediavolymen nerdragen under 50 %: pipet går som larm ändå, så att det hörs.
-            alarm = wantAlarm()
+            // Under samtal: pipet går i samtalsljudet, alltså dit samtalet går (bilen eller hörlurarna),
+            // aldrig som larm i mobilens högtalare och utan att sänka annat ljud.
+            call = inCall(audio)
+            if (call) stop()   // släpp en begäran som sänker annat ljud, om samtalet började mitt i ett pip
+            alarm = !call && wantAlarm()
             val t = build(pcm, alarm).also { track = it }
             // Gick över till larm för att mediavolymen är nere: det vanliga pipet hörs i bilen samtidigt.
             val e = if (alarm && (output ?: SpeedTracker.settings.value.beepOutput) != BeepOutput.ALARM)
@@ -153,11 +165,11 @@ class Beeper(private val audio: AudioManager? = null) {
             t.play()
             e?.play()
             // I markeringen syns vilken väg pipet tog och vad mobilen säger att mediavolymen är.
-            EventLog.note("PIP: ${p.text} · " + (if (alarm) "larm i mobilen" else "vanligt ljud") +
+            EventLog.note("PIP: ${p.text} · " + (if (call) "i samtalet" else if (alarm) "larm i mobilen" else "vanligt ljud") +
                 (if (e != null) " + vanligt i bilen" else "") + " · media ${mediaText()}")
             playing = p
             // Sänk musiken medan det piper. Den går upp igen när pipet slutar (se stop).
-            if (focus == null) audio?.let { a ->
+            if (focus == null && !call) audio?.let { a ->
                 focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
                     .setAudioAttributes((e ?: t).audioAttributes)
                     // Egen lyssnare: utan den räknar Android alla appens begäranden som en och samma,
@@ -174,8 +186,11 @@ class Beeper(private val audio: AudioManager? = null) {
     private fun build(pcm: ShortArray, asAlarm: Boolean): AudioTrack {
         val t = AudioTrack.Builder()
             .setAudioAttributes(
-                AudioAttributes.Builder().setUsage(if (asAlarm) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+                AudioAttributes.Builder().setUsage(when {
+                    call -> AudioAttributes.USAGE_VOICE_COMMUNICATION   // samma väg som samtalet
+                    asAlarm -> AudioAttributes.USAGE_ALARM
+                    else -> AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE
+                }).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
             )
             .setAudioFormat(
                 AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)

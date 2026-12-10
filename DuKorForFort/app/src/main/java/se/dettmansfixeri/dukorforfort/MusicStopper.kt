@@ -30,7 +30,9 @@ class MusicStopper(ctx: Context) {
     /** Spelar någon annan app musik just nu? (Pipet räknas inte – det går som larmljud.) */
     fun otherMusicPlaying() = !holding && audio?.isMusicActive == true
 
-    fun hold(on: Boolean) {
+    fun hold(want: Boolean) {
+        // Under ett samtal rör appen inte musiken: att ta över ljudet kan flytta samtalet från bilen till mobilen.
+        val on = want && !Beeper.inCall(audio)
         if (on == holding) return
         holding = on
         if (on) {

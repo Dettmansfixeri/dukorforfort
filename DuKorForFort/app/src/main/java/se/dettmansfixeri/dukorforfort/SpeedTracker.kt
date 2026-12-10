@@ -634,6 +634,14 @@ object SpeedTracker {
                         if (said) announcedKmh = a.kmh
                         else clickMs = if (a.distance < need * 0.6) 600 else 1200
                     }
+                } else if (a.distance <= v * Ahead.HOLD_S) {
+                    // Håller man redan den nya farten: ingen tickning, men skylten visas och blinkar lugnt,
+                    // skärmen tänds och rösten säger "Nu blir det 40" en gång strax före skylten.
+                    aheadText = "${a.kmh} om ${a.distance.roundToInt()} m – du håller redan farten"
+                    aheadKmh = a.kmh
+                    if (announcedKmh != a.kmh && !s.silentOn && prefsCtx?.let {
+                            prepareVoice(it).announce(ClipLines.aheadText(a.kmh), urgent = true)
+                        } == true) announcedKmh = a.kmh
                 }
             }
         }

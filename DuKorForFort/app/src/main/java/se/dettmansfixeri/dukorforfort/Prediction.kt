@@ -153,6 +153,8 @@ object Ahead {
     const val REACTION_S = 1.0
     /** Så länge (s) det tar att säga "Nu blir det 40 här framme." – man släpper gasen när frasen är slut. */
     const val SPEAK_S = 2.0
+    /** Håller man redan den nya farten visas skylten så här många sekunder (s) innan man når den. */
+    const val HOLD_S = 6.0
     /** Så långt fram (m) letar den. */
     const val MAX_DIST = 800.0
     /** Större sväng än så (grader) räknas inte som att vägen fortsätter. */
