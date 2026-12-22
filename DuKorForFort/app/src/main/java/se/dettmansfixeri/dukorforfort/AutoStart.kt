@@ -126,7 +126,7 @@ object AutoStart {
         clearPause(ctx)
         // Inte direkt: Bluetooth kan släppa en stund mitt i körningen. Som när man kliver ur – stoppar
         // bara om farten inte kommer tillbaka inom 2 min (eller man står still länge).
-        SpeedTracker.onVehicleExit()
+        SpeedTracker.onVehicleExit("bilens Bluetooth släppte")
     }
 
     private fun startService(ctx: Context) {
@@ -181,8 +181,12 @@ class AutoStartReceiver : BroadcastReceiver() {
                 for (ev in events) {
                     val enter = ev.transitionType == ActivityTransition.ACTIVITY_TRANSITION_ENTER
                     AutoStart.setActivity(ev.activityType, enter)
-                    if (ev.activityType == DetectedActivity.IN_VEHICLE) {
-                        if (enter) AutoStart.vehicleEnter(ctx) else AutoStart.vehicleExit(ctx)
+                    when (ev.activityType) {
+                        DetectedActivity.IN_VEHICLE -> if (enter) AutoStart.vehicleEnter(ctx) else AutoStart.vehicleExit(ctx)
+                        // Går, springer eller cyklar: man har lämnat bilen även om "klev ur fordon" aldrig kom
+                        // (det kommer inte om Google redan trodde att man klivit ur, t.ex. i en kö).
+                        DetectedActivity.WALKING, DetectedActivity.RUNNING, DetectedActivity.ON_BICYCLE ->
+                            if (enter) SpeedTracker.onVehicleExit("rörelseavkänningen: " + AutoStart.activity.value.orEmpty().lowercase())
                     }
                 }
             }

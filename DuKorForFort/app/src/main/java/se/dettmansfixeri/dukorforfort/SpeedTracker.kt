@@ -499,16 +499,30 @@ object SpeedTracker {
     private fun waitingText() = "Startad automatiskt – bevakar när du kör över $AUTO_ARM_KMH km/h"
 
     private fun shouldAutoStop(now: Long): Boolean {
-        if (!armed) return now - startedAt > 10 * MIN          // kom aldrig upp i fart
         exitAt?.let { if (now - it > 2 * MIN) return true }     // klev ur fordonet
+        if (!armed) return now - startedAt > 10 * MIN          // kom aldrig upp i fart
         return now - lastMovingAt > 10 * MIN                    // stått still länge
     }
 
-    private fun requestStop() = onStopRequest?.invoke() ?: stop()
+    private fun requestStop() {
+        val now = System.currentTimeMillis()
+        EventLog.note("STOPP: mätningen stängs – " + when {
+            exitAt != null -> "klev ur för ${(now - exitAt!!) / 1000} s sedan"
+            !armed -> "kom aldrig upp i fart"
+            else -> "stått still i ${(now - lastMovingAt) / MIN} min"
+        })
+        onStopRequest?.invoke() ?: stop()
+    }
 
-    /** Rörelseavkänningen säger att man klivit ur fordonet. Stoppar om farten inte kommer tillbaka. */
-    fun onVehicleExit() {
-        if (_state.value.running && autoStarted) exitAt = System.currentTimeMillis()
+    /**
+     * Man har klivit ur: bilens Bluetooth släppte, rörelseavkänningen säger "klev ur fordon" eller att man går.
+     * Stoppar om farten inte kommer tillbaka inom 2 min. En senare signal förlänger inte väntan.
+     */
+    fun onVehicleExit(source: String = "rörelseavkänningen") {
+        if (!_state.value.running || !autoStarted || exitAt != null) return
+        exitAt = System.currentTimeMillis()
+        EventLog.note("STOPP: $source – stängs om 2 min om du inte kör vidare")
+        wake(source)   // vilar mätningen: titta med GPS:en om man kör vidare, annars stängs den
     }
 
     /** Stoppar bevakningen om den startades automatiskt (t.ex. när bilens Bluetooth kopplas ifrån). */
@@ -538,8 +552,14 @@ object SpeedTracker {
         lastFix = loc
         val speed = if (loc.hasSpeed()) (loc.speed * 3.6f).roundToInt() else null
         val now = System.currentTimeMillis()
-        if ((speed ?: 0) >= 10) lastMovingAt = now
-        if ((speed ?: 0) >= armKmh) { armed = true; exitAt = null }
+        // Inomhus och i fickan ger GPS:en ibland påhittad fart med dålig noggrannhet. Den räknas inte som
+        // att man kör, annars stängs mätningen aldrig när man klivit ur.
+        val sure = loc.hasAccuracy() && loc.accuracy <= 25f
+        if (sure && (speed ?: 0) >= 10) lastMovingAt = now
+        if (sure && (speed ?: 0) >= armKmh) {
+            if (exitAt != null) EventLog.note("STOPP: kör vidare i $speed km/h – stängs inte")
+            armed = true; exitAt = null
+        }
         _debug.update {
             it.copy(accuracy = if (loc.hasAccuracy()) loc.accuracy else null,
                 lat = loc.latitude, lon = loc.longitude, fixTime = now,
