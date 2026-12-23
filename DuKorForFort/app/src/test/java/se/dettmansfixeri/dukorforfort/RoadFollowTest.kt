@@ -194,4 +194,37 @@ class RoadFollowTest {
         Leg("110 före avfarten", 110, 617425.5 to 6723990.5, 617462 to 6723936, 617389 to 6724045, 617317 to 6724144),
         Leg("110 efter avfarten", 110, 617257.5 to 6724216.5, 617317 to 6724144, 617198 to 6724289, 617102 to 6724394),
     )))
+
+    // Avfarter med lägre gräns som går ut MITT på vägen i liten vinkel. I högerfilen är man närmare avfartens
+    // linje än vägens mitt. Kör rakt fram, 4 m åt höger: får inte byta till avfarten.
+    @Test fun forbiAvfartMittPaVagenIHogerfilen() {
+        val d = data()
+        val errors = ArrayList<String>()
+        for ((e0, n0, kmh) in listOf(
+            Triple(324577.0, 6420006.0, 100), Triple(622476.0, 6917107.0, 110),
+            Triple(328999.0, 6469225.0, 110), Triple(588614.0, 6408633.0, 100),
+        )) {
+            val main = d.near(e0, n0, 10.0).filter { it.kmh == kmh && !it.ramp }.minBy { it.distance }
+            val pts = (0 until main.pts.size / 2).map { main.pts[2 * it] to main.pts[2 * it + 1] }
+                .let { if (main.direction == 2) it.reversed() else it }
+            val m = RoadMatcher()
+            var wrong = 0
+            var left = 0.0   // meter kvar till nästa GPS-punkt
+            for (i in 1 until pts.size) {
+                val (x0, y0) = pts[i - 1]; val (x1, y1) = pts[i]
+                val l = hypot(x1 - x0, y1 - y0)
+                val course = ((Math.toDegrees(atan2(x1 - x0, y1 - y0)) + 360) % 360).toFloat()
+                while (left < l) {
+                    val e = x0 + left / l * (x1 - x0) + 4 * (y1 - y0) / l
+                    val n = y0 + left / l * (y1 - y0) - 4 * (x1 - x0) / l
+                    val got = m.match(d, e, n, 5f, course)
+                    if (hypot(e - e0, n - n0) < 300 && got != null && got.kmh < kmh) wrong++
+                    left += kmh / 3.6
+                }
+                left -= l
+            }
+            if (wrong > 0) errors += "${e0.toInt()},${n0.toInt()}: $wrong GPS-punkter på avfarten"
+        }
+        assertNoErrors(errors)
+    }
 }

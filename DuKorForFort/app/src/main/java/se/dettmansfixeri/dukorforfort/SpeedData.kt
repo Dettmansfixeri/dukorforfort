@@ -168,6 +168,7 @@ class SpeedData private constructor(private val b: ByteBuffer) {
  *
  * - Fortsättning (ände mot ände, t.ex. samma väg med ny gräns): byter så fort den passar bättre.
  * - Sidoväg som ansluter mitt på: byter när den passat bättre två GPS-punkter i rad.
+ *   Går den ut längs vägen med lägre gräns (avfart) krävs mer, annars byter den när man kör förbi i högerfilen.
  * - Väg som inte hänger ihop (parallell väg, grannväg): byter bara om den passat mycket bättre
  *   tre punkter i rad (GPS-hopp, glapp i datan), eller om nuvarande väg är borta.
  *
@@ -237,6 +238,15 @@ class RoadMatcher {
             if (same(c.startE, c.startN, cur.startE, cur.startN) || same(c.endE, c.endN, cur.endE, cur.endN)) return true
             return scored.any { (o, os) -> o.id != cur.id && o.id != c.id && o.kmh >= cur.kmh && os <= s + FORK_SIMILAR && cur.linkTo(o) == SpeedData.Link.END }
         }
+        /**
+         * Avfart eller sidoväg som går ut mitt på vägen i liten vinkel och har lägre gräns (eller är märkt som
+         * avfart). Där ligger linjerna tätt, och i högerfilen är man närmare avfartens linje än vägens mitt.
+         */
+        fun sideLower(c: SpeedData.Candidate): Boolean {
+            if (!(c.kmh < cur.kmh || (c.ramp && !cur.ramp))) return false
+            val diff = SpeedData.angleDiff(c.bearing, scored.firstOrNull { it.first.id == cur.id }?.first?.bearing ?: cur.bearing)
+            return minOf(diff, 180.0 - diff) <= SIDE_ANGLE
+        }
         // Nuvarande sträcka är borta (för långt bort / fel håll): ta bästa anslutande, annars bästa.
         if (curNow == null) {
             val linked = scored.filter { cur.linkTo(it.first) != SpeedData.Link.NONE }
@@ -252,7 +262,7 @@ class RoadMatcher {
             val (margin, fixes) = when (cur.linkTo(c)) {
                 SpeedData.Link.END -> if (forkLower(c, s)) FORK_MARGIN to FORK_FIXES
                     else (if (course == null) 3.0 else 0.0) to 1
-                SpeedData.Link.MID -> 2.0 to 2
+                SpeedData.Link.MID -> if (sideLower(c)) SIDE_MARGIN to SIDE_FIXES else 2.0 to 2
                 SpeedData.Link.NONE -> 12.0 to 3
             }
             needed = fixes
@@ -278,6 +288,11 @@ class RoadMatcher {
     }
 
     private companion object {
+        /** Avfart eller sidoväg med lägre gräns mitt på vägen: så mycket bättre (m) och så många punkter i rad. */
+        const val SIDE_MARGIN = 6.0
+        const val SIDE_FIXES = 3
+        /** Så liten vinkel (grader) mot vägen räknas som en avfart som går ut längs vägen. */
+        const val SIDE_ANGLE = 35.0
         /** Så många GPS-punkter i början där vi bara tar den väg som passar bäst. */
         const val START_FIXES = 3
         /** Avfart med lägre gräns: så mycket bättre (m) och så många GPS-punkter i rad innan bytet. */
