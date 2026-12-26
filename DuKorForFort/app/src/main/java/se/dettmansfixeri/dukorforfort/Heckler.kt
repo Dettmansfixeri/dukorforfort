@@ -70,8 +70,8 @@ class Heckler(ctx: Context) {
 
     companion object {
         /** Första böterna efter så här länge över, minst så här tyst emellan, och var 100:e meter. */
-        // 3 s: pipet (som börjar efter 1,5 s, ett pip i sekunden) hinner pipa två gånger innan rösten kommer.
-        private const val CLIP_FIRST_DELAY = 3000L
+        // 5 s: pipet (som börjar efter 1,5 s, ett pip i sekunden) hinner pipa några gånger, och man hinner sakta ner, innan rösten kommer.
+        private const val CLIP_FIRST_DELAY = 5000L
         private const val CLIP_GAP = 3000L
         private const val CLIP_EVERY_M = 100.0
         /** Böterna sägs först från så här många km/h över gränsen (under det bara kommentarer). */
@@ -236,7 +236,7 @@ class Heckler(ctx: Context) {
     fun previewClip(volume: Int? = null) = playClip(ClipLines.fineText(5, 50), interrupt = true, volume = volume)
 
     /**
-     * Böterna sägs direkt (efter 2 s över) och så fort beloppet går upp. Sedan var 100:e meter,
+     * Böterna sägs först (efter [CLIP_FIRST_DELAY] över) och så fort beloppet går upp. Sedan var 100:e meter,
      * växelvis en kommentar och böterna, alltid minst 3 s tyst emellan.
      */
     private fun clipTick() {
