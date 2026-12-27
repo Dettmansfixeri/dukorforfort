@@ -6,6 +6,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BeeperTest {
+    @Test
+    fun larmPaFullVolymEfterTioSekunder() {
+        org.junit.Assert.assertFalse(Warner.isLoud(0L, 60_000L))      // inte över gränsen
+        org.junit.Assert.assertFalse(Warner.isLoud(1_000L, 10_999L))
+        org.junit.Assert.assertTrue(Warner.isLoud(1_000L, 11_000L))
+    }
+
 
     @Test fun piptabellen() {
         assertNull(Beeper.pattern(0))

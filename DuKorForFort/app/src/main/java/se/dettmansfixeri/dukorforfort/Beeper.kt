@@ -132,10 +132,15 @@ class Beeper(private val audio: AudioManager? = null) {
     var volume: Int? = null
     /** Ljudvägen (null = inställningen). Provlyssningen i inställningarna sätter den. */
     var output: BeepOutput? = null
+    /** För fort länge (se [Warner.LOUD_MS]): pipet går bara som larm i mobilen, med full styrka. */
+    var loud = false
+    private var playedLoud = false
     /** Vanliga pipet i bilen medan larmet går i mobilen (null = inget). */
     private var extra: AudioTrack? = null
-    private fun levelFor(asAlarm: Boolean) =
+    private fun levelFor(asAlarm: Boolean) = if (asAlarm && loud) 1f else
         ((if (asAlarm) 1f else LEVEL) * (volume ?: SpeedTracker.settings.value.beepVolume) / 100f).coerceIn(0f, 1f)
+
+    fun inCall(): Boolean = inCall(audio)
 
     /** Tar in en ändrad volym direkt, även mitt i ett pip. */
     fun refresh() = duck(ducked)
@@ -144,7 +149,7 @@ class Beeper(private val audio: AudioManager? = null) {
     fun play(p: Pattern?) {
         // Samma mönster: gör inget, utom när mediavolymen dragits över eller under gränsen – då byts ljudvägen direkt.
         // Samma sak när ett samtal börjar eller slutar.
-        if (p == playing && (p == null || (alarm == wantAlarm() && call == inCall(audio)))) return
+        if (p == playing && (p == null || (alarm == (!inCall(audio) && wantAlarm()) && call == inCall(audio) && playedLoud == loud))) return
         if (p == null) { stop(); return }
         stopTrack()   // byter mönster: musiken ligger kvar sänkt, ingen kort topp emellan
         try {
@@ -158,14 +163,15 @@ class Beeper(private val audio: AudioManager? = null) {
             call = inCall(audio)
             if (call) stop()   // släpp en begäran som sänker annat ljud, om samtalet började mitt i ett pip
             alarm = !call && wantAlarm()
+            playedLoud = loud
             val t = build(pcm, alarm).also { track = it }
             // Gick över till larm för att mediavolymen är nere: det vanliga pipet hörs i bilen samtidigt.
-            val e = if (alarm && (output ?: SpeedTracker.settings.value.beepOutput) != BeepOutput.ALARM)
+            val e = if (alarm && !loud && (output ?: SpeedTracker.settings.value.beepOutput) != BeepOutput.ALARM)
                 build(pcm, false).also { extra = it } else null
             t.play()
             e?.play()
             // I markeringen syns vilken väg pipet tog och vad mobilen säger att mediavolymen är.
-            EventLog.note("PIP: ${p.text} · " + (if (call) "i samtalet" else if (alarm) "larm i mobilen" else "vanligt ljud") +
+            EventLog.note("PIP: ${p.text} · " + (if (call) "i samtalet" else if (alarm) (if (loud) "larm i mobilen, full volym" else "larm i mobilen") else "vanligt ljud") +
                 (if (e != null) " + vanligt i bilen" else "") + " · media ${mediaText()}")
             playing = p
             // Sänk musiken medan det piper. Den går upp igen när pipet slutar (se stop).
@@ -215,7 +221,7 @@ class Beeper(private val audio: AudioManager? = null) {
 
     /** Larmvägen: vald i inställningarna, eller vanligt ljud med mediavolymen nerdragen. */
     private fun wantAlarm(): Boolean =
-        (output ?: SpeedTracker.settings.value.beepOutput) == BeepOutput.ALARM || mediaLow()
+        loud || (output ?: SpeedTracker.settings.value.beepOutput) == BeepOutput.ALARM || mediaLow()
 
     /** Står mediavolymen under [MEDIA_LOW] av max? (Utan [audio] vet vi inte: nej.) */
     private fun mediaLow(): Boolean = try {

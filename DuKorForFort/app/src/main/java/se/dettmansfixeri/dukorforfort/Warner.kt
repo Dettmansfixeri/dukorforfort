@@ -43,6 +43,12 @@ class Warner(ctx: Context) {
         /** Så här många km/h över (inkl. marginal) pausas annan musik helt, i stället för att bara sänkas. */
         const val PAUSE_MUSIC = 5
 
+        /** För fort så här länge i ett sträck: pipet hörs kanske inte i bilens stereo, larma i mobilen på full volym. */
+        const val LOUD_MS = 10_000L
+
+        /** Har man legat över sedan [since] (0 = inte över) tillräckligt länge för larmet på full volym? */
+        fun isLoud(since: Long, now: Long): Boolean = since > 0L && now - since >= LOUD_MS
+
         /** Mellanrum mellan varje surr för ett visst steg. */
         fun intervalMs(level: Int): Long = when (level) {
             1 -> 5000L
@@ -72,6 +78,7 @@ class Warner(ctx: Context) {
     // Pipet och tick-ticket sänker musiken medan de hörs, som rösten.
     private val beeper = Beeper(ctx.getSystemService(AudioManager::class.java))
     private val music = MusicStopper(ctx)
+    private val alarmVolume = AlarmVolume(ctx)
     private var musicWhenOver: Boolean? = null // tyst läge: spelades musik när man gick över?
     private var fastPause = false              // musiken pausad för att man kört PAUSE_MUSIC km/h över
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -79,6 +86,8 @@ class Warner(ctx: Context) {
 
     private var job: Job? = null
     private var graceJob: Job? = null
+    private var loudJob: Job? = null
+    private var applied = 0         // senaste nivån till [apply]
     private var level = 0
     private var vibrateOn = true
     private var settings = Settings()
@@ -101,12 +110,17 @@ class Warner(ctx: Context) {
         if (latestOver == 0) {
             overSince = 0L
             graceJob?.cancel(); graceJob = null
+            loudJob?.cancel(); loudJob = null
             apply(0)
             return
         }
         clicks(null)
         val now = SystemClock.elapsedRealtime()
-        if (overSince == 0L) overSince = now
+        if (overSince == 0L) {
+            overSince = now
+            loudJob?.cancel()
+            loudJob = scope.launch { delay(LOUD_MS); if (latestOver > 0) apply(applied) }
+        }
         val wait = GRACE_MS - (now - overSince)
         if (wait > 0 && !early && !late) {
             if (graceJob == null) graceJob = scope.launch { delay(wait); graceJob = null; apply(latestOver) }
@@ -131,6 +145,7 @@ class Warner(ctx: Context) {
     }
 
     private fun apply(over: Int) {
+        applied = over
         // Tyst läge: spelas musik pausas den (inget pip) så länge man är över och fortsätter direkt man är under.
         // Spelas ingen musik piper det som vanligt.
         if (over <= 0) musicWhenOver = null
@@ -140,7 +155,12 @@ class Warner(ctx: Context) {
         // Den fortsätter först när man är under gränsen igen.
         if (over <= 0) fastPause = false else if (over >= PAUSE_MUSIC) fastPause = true
         music.hold(pauseMusic || fastPause)
-        beeper.play(if (settings.beep && !pauseMusic) Beeper.pattern(over, sirenAt, settings.sound == SoundMode.TONE) else null)
+        val p = if (settings.beep && !pauseMusic) Beeper.pattern(over, sirenAt, settings.sound == SoundMode.TONE) else null
+        // För fort länge: bara larm i mobilen, på full volym. Under samtal pipar det i samtalet som vanligt.
+        beeper.loud = p != null && isLoud(overSince, SystemClock.elapsedRealtime()) && !beeper.inCall()
+        if (beeper.loud) alarmVolume.raise()
+        beeper.play(p)
+        if (!beeper.loud) alarmVolume.restore()
         val newLevel = over.coerceIn(0, CONTINUOUS)
         if (newLevel == level && settings.vibrate == vibrateOn) return
         val rising = newLevel > level
@@ -184,9 +204,11 @@ class Warner(ctx: Context) {
     fun release() {
         job?.cancel()
         graceJob?.cancel()
+        loudJob?.cancel()
         vibrator?.cancel()
         scope.cancel()
         beeper.stop()
+        alarmVolume.restore()
         clicker.stop()
         music.hold(false)
         musicWhenOver = null
