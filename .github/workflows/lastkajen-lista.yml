@@ -1,11 +1,12 @@
 # Listar vilka datapaket som finns på Trafikverkets Lastkajen (inget laddas ner).
 # Resultatet läggs på webbsidan: https://dukorforfort.dettmansfixeri.se/dev/lastkajen.txt
+# Hämtar också listan över fartkameror (öppna data), för att kunna se hur den ser ut: dev/atk-geojson.zip och dev/atk-csv.zip
 name: Lastkajen-lista
 
 on:
   push:
     branches: [main]
-    paths: [verktyg/lista-lastkajen.mjs, .github/workflows/lastkajen-lista.yml]
+    paths: [verktyg/lista-lastkajen.mjs, verktyg/hamta-kameror.mjs, .github/workflows/lastkajen-lista.yml]
   workflow_dispatch:
 
 jobs:
@@ -22,6 +23,11 @@ jobs:
           LASTKAJEN_USER: ${{ secrets.LASTKAJEN_USER }}
           LASTKAJEN_PASSWORD: ${{ secrets.LASTKAJEN_PASSWORD }}
         run: node verktyg/lista-lastkajen.mjs > lastkajen.txt; cat lastkajen.txt
+      - name: Hämta kameralistan
+        env:
+          LASTKAJEN_USER: ${{ secrets.LASTKAJEN_USER }}
+          LASTKAJEN_PASSWORD: ${{ secrets.LASTKAJEN_PASSWORD }}
+        run: node verktyg/hamta-kameror.mjs kameror-test
       - name: Lägg på webbsidan
         env:
           FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
@@ -33,5 +39,7 @@ jobs:
             set ftp:ssl-protect-data true;
             open -u \"$FTP_USERNAME\" --env-password ns8.inleed.net;
             mkdir -pf dev;
-            put ./lastkajen.txt -o dev/lastkajen.txt
+            put ./lastkajen.txt -o dev/lastkajen.txt;
+            put ./kameror-test/ATK_matplats_GeoJSON.zip -o dev/atk-geojson.zip;
+            put ./kameror-test/ATK_matplats_CSV.zip -o dev/atk-csv.zip
           "
