@@ -36,6 +36,8 @@ class Beeper(private val audio: AudioManager? = null) {
     data class Pattern(
         val count: Int, val hz: Double, val ms: Int, val text: String,
         val tone: Boolean = false, val periodMs: Int = 1000, val spacingMs: Int = 0,
+        /** Tonhöjden på vartannat pip (null = samma), t.ex. fartkamerans låg–hög. */
+        val hz2: Double? = null,
     )
 
     companion object {
@@ -82,6 +84,9 @@ class Beeper(private val audio: AudioManager? = null) {
         /** Förvarningens dubbelklick, upprepat var [periodMs]. */
         fun click(periodMs: Int): Pattern = Pattern(2, 2000.0, 14, "tick-tick", periodMs = periodMs, spacingMs = 130)
 
+        /** Fartkamera: ett lågt och ett högt pip, går inte att blanda ihop med pipet för för fort (spelas en gång). */
+        val CAMERA = Pattern(2, 880.0, 130, "fartkamera", spacingMs = 190, hz2 = 1320.0)
+
         /** En sekund ljud för mönstret, 16 bit mono. */
         fun render(p: Pattern): ShortArray {
             val out = ShortArray(RATE * p.periodMs / 1000)
@@ -105,6 +110,7 @@ class Beeper(private val audio: AudioManager? = null) {
             val len = RATE * p.ms / 1000
             val fade = min(len / 4, RATE * 4 / 1000)   // mjuk början och slut, inget klick
             for (b in 0 until p.count) {
+                val hz = if (b % 2 == 1) p.hz2 ?: p.hz else p.hz
                 val start = if (p.spacingMs > 0) RATE * b * p.spacingMs / 1000 else out.size * b / p.count
                 for (k in 0 until len) {
                     val env = when {
@@ -112,7 +118,7 @@ class Beeper(private val audio: AudioManager? = null) {
                         k > len - fade -> (len - k).toDouble() / fade
                         else -> 1.0
                     }
-                    out[start + k] = (amp * env * sin(2 * PI * p.hz * k / RATE)).toInt().toShort()
+                    out[start + k] = (amp * env * sin(2 * PI * hz * k / RATE)).toInt().toShort()
                 }
             }
             return out

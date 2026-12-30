@@ -52,6 +52,8 @@ data class UiState(
     val aheadBlinkMs: Int? = null,
     /** När tickandet började (SystemClock.elapsedRealtime), så att blinket går i takt. */
     val aheadSince: Long = 0L,
+    /** Fartkamera framför bilen (högst ungefär 500 m bort). */
+    val camera: Boolean = false,
     /** Gränsen är påhittad i utvecklarläget (−10 / +10), inte vägens. */
     val manual: Boolean = false,
     /** Viloläget: GPS:en avstängd medan bilen står still, vaknar när mobilen känner rörelse. */
@@ -119,7 +121,11 @@ data class Settings(
     val voiceVolume: Int = 100,
     /** Var pipet går ut: vanliga ljudet (som rösten) eller som larm. */
     val beepOutput: BeepOutput = BeepOutput.NORMAL,
+    /** Varna för fartkameror. Då är pip och vibration alltid på: appen ska inte bli en ren kameravarnare. */
+    val cameras: Boolean = false,
 ) {
+    /** Med "Fartkameror" på går det inte att ha pip eller vibration av, eller tyst läge. */
+    fun checked() = if (!cameras) this else copy(beep = true, vibrate = true, sound = if (sound == SoundMode.SILENT) SoundMode.BEEP else sound)
     val aheadOn get() = ahead
     val learnBrakeOn get() = aheadOn && learnBrake
     val showGuessOn get() = tests && testShowGuess
@@ -193,6 +199,7 @@ object SpeedTracker {
     private var clickSince = 0L
         private set
     private val matcher = RoadMatcher()
+    private val cameraWatch = CameraWatch()
     private val accel = SpeedTrend()
     private val brake = BrakeLearner()
     private var prefsCtx: Context? = null
@@ -248,7 +255,8 @@ object SpeedTracker {
         val since = if (lastFix == null) null else SystemClock.elapsedRealtime() - lastFixAt
         if (since == null || since <= GPS_TIMEOUT_MS) return
         gpsLost = true
-        _state.update { it.copy(speedKmh = null, limitStale = it.limitKmh != null, tooFast = false, aheadKmh = null,
+        cameraWatch.clear()
+        _state.update { it.copy(speedKmh = null, limitStale = it.limitKmh != null, tooFast = false, aheadKmh = null, camera = false,
             status = if (!armed) waitingText() else "GPS-signal saknas – varningen är tyst") }
         warner?.update(0, _settings.value)
         warner?.clicks(null)
@@ -305,12 +313,16 @@ object SpeedTracker {
             // Inte valt än: som förut, larm om rösten är av, annars vanligt ljud.
             beepOutput = BeepOutput.fromName(p.getString("pip_utgang", null))
                 ?: if (HeckleMode.fromName(p.getString("forolampning", null)) == HeckleMode.OFF) BeepOutput.ALARM else BeepOutput.NORMAL,
-        )
+            cameras = p.getBoolean("fartkameror", false),
+        ).checked()
         brake.load(p)
     }
 
+    /** Är "Fartkameror" på? Läses direkt ur minnet, även när bakgrundsjobbet kör utan appen. */
+    fun camerasOn(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("fartkameror", false)
+
     fun setSettings(ctx: Context, new: Settings) {
-        val s = new.copy(margin = new.margin.coerceAtMost(new.vehicle.maxMargin))
+        val s = new.copy(margin = new.margin.coerceAtMost(new.vehicle.maxMargin)).checked()
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString("fordon", s.vehicle.name).putBoolean("slap", s.trailer)
             .putInt("marginal", s.margin).putBoolean("pip", s.beep).putBoolean("vibrera", s.vibrate).putString("forolampning", s.heckle.name)
@@ -319,8 +331,10 @@ object SpeedTracker {
             .putBoolean("forvarna_lagre", s.ahead).putBoolean("lar_inbromsning", s.learnBrake)
             .putBoolean("test_visa", s.testShowGuess).putBoolean("test_vila", s.testRest).putBoolean("overlay", s.overlay).putBoolean("tand_skarm", s.wakeScreen)
             .putInt("pip_volym", s.beepVolume).putInt("rost_volym", s.voiceVolume).putString("pip_utgang", s.beepOutput.name)
+            .putBoolean("fartkameror", s.cameras)
             .apply()
         _settings.value = s
+        if (s.cameras) appContext(ctx).let { app -> scope.launch { DataManager.syncCameras(app) } }
         warner?.refreshVolume()
         if (!s.tests) manualKmh = null   // påhittad gräns bara i utvecklarläget
         recompute() // räkna om direkt
@@ -378,6 +392,8 @@ object SpeedTracker {
         loadSettings(ctx)
         DataManager.load(ctx)
         EventLog.start(ctx)
+        cameraWatch.clear()
+        if (_settings.value.cameras) scope.launch { DataManager.syncCameras(ctx) }
         accel.reset()
         brake.reset()
         late = false; warnedFor = null; warnedAt = null
@@ -465,10 +481,11 @@ object SpeedTracker {
             return
         }
         resting = true
+        cameraWatch.clear()
         locationManager?.removeUpdates(listener)
         warner?.update(0, _settings.value)
         warner?.clicks(null)
-        _state.update { it.copy(speedKmh = null, tooFast = false, aheadKmh = null, resting = true, waiting = true,
+        _state.update { it.copy(speedKmh = null, tooFast = false, aheadKmh = null, camera = false, resting = true, waiting = true,
             status = "Vilar – vaknar när bilen rör sig") }
         EventLog.note("VILA: står still – GPS:en av, väntar på rörelse")
     }
@@ -666,6 +683,14 @@ object SpeedTracker {
             }
         }
 
+        // Fartkamera längre fram på vägen, som mäter åt mitt håll.
+        if (s.cameras && armed && road != null) {
+            if (cameraWatch.update(data, DataManager.cameras.value, road, e0, n0, course?.toDouble(), SystemClock.elapsedRealtime())) {
+                EventLog.note("KAMERA: fartkamera framför")
+                warner?.camera()
+            }
+        } else cameraWatch.clear()
+
         val guess = if (!s.showGuessOn) null else listOfNotNull(
             landing?.takeIf { speed != null && it > speed + 1 }?.let { "Landar på $it km/h" },
             aheadText,
@@ -676,6 +701,7 @@ object SpeedTracker {
         _state.update {
             it.copy(speedKmh = speed, limitKmh = limit, signedKmh = manual ?: road?.kmh, reason = reason, manual = manual != null,
                 limitStale = false, tooFast = over > 0, waiting = !armed, guess = guess,
+                camera = cameraWatch.current != null,
                 aheadKmh = aheadKmh, aheadBlinkMs = clickMs, aheadSince = clickSince,
                 status = if (!armed) waitingText() else "Hastighetsdata: Trafikverket (ISA)")
         }
@@ -686,7 +712,8 @@ object SpeedTracker {
     }
 
     private fun setNoLimit(speed: Int?, status: String) {
-        _state.update { it.copy(speedKmh = speed, limitKmh = null, signedKmh = null, reason = null, aheadKmh = null,
+        cameraWatch.clear()
+        _state.update { it.copy(speedKmh = speed, limitKmh = null, signedKmh = null, reason = null, aheadKmh = null, camera = false,
             tooFast = false, waiting = !armed, guess = null, status = if (!armed) waitingText() else status) }
         warner?.update(0, _settings.value)
         warner?.clicks(null)
@@ -721,7 +748,7 @@ object SpeedTracker {
         val over = speed - warnAt(limit, s.margin)
         _state.update {
             it.copy(speedKmh = speed, limitKmh = limit, signedKmh = signed, reason = reason,
-                limitStale = false, tooFast = over > 0, waiting = false, status = "Testläge", aheadKmh = null)
+                limitStale = false, tooFast = over > 0, waiting = false, status = "Testläge", aheadKmh = null, camera = false)
         }
         warner(ctx).update(over, s.copy(margin = warnAt(limit, s.margin) - limit), limit)
         heckler?.epa = s.vehicle == Vehicle.A_TRAKTOR && (speed ?: 0) > Vehicle.EPA_MAX

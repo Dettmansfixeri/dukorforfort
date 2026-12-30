@@ -2,6 +2,7 @@
 # och publicerar resultatet som en release. Appen laddar ner filerna från:
 #   https://github.com/Dettmansfixeri/dukorforfort/releases/latest/download/version.json
 #   https://github.com/Dettmansfixeri/dukorforfort/releases/latest/download/hastigheter.bin.gz
+#   https://github.com/Dettmansfixeri/dukorforfort/releases/latest/download/kameror.txt   (fartkamerorna, byts varje vecka)
 # (hastigheter.ndjson.gz är samma data i läsbart format, för den som vill titta.)
 #
 # Kräver secrets i repot (Settings → Secrets and variables → Actions):
@@ -12,6 +13,9 @@ name: Hastighetsdata
 on:
   schedule:
     - cron: "0 4 * * 2"   # varje tisdag kl 04:00 UTC (Trafikverket publicerar på måndagar)
+  push:                    # ändrad kamerahämtning: kör direkt, så att listan finns när appen frågar
+    branches: [main]
+    paths: [verktyg/hamta-kameror.mjs]
   workflow_dispatch:       # knapp "Run workflow" för att köra direkt
     inputs:
       tvinga:
@@ -32,6 +36,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+
+      # Går det inte att hämta kamerorna används förra veckans lista. Hastighetsdatan ska inte stoppas av det.
+      - name: Hämta fartkamerorna från Lastkajen
+        env:
+          LASTKAJEN_USER: ${{ secrets.LASTKAJEN_USER }}
+          LASTKAJEN_PASSWORD: ${{ secrets.LASTKAJEN_PASSWORD }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node verktyg/hamta-kameror.mjs || {
+            echo "::warning::Kameralistan gick inte att hämta, behåller den förra."
+            mkdir -p data
+            gh release download --pattern kameror.txt --dir data --clobber || echo "Ingen tidigare lista finns."
+          }
 
       - name: Hämta ISA hastighet från Lastkajen
         env:
@@ -60,7 +77,16 @@ jobs:
         run: |
           VERSION=$(node -p "require('./data/version.json').version")
           gh release create "data-$VERSION" \
-            data/hastigheter.bin.gz data/hastigheter.ndjson.gz data/version.json \
+            data/hastigheter.bin.gz data/hastigheter.ndjson.gz data/version.json $(ls data/kameror.txt 2>/dev/null) \
             --title "Hastighetsdata $VERSION" \
             --notes-file data/sammanfattning.md \
             --latest
+
+      # Samma hastighetsdata som förra veckan: byt bara kameralistan i den release som redan finns.
+      - name: Byt kameralistan i senaste releasen
+        if: steps.check.outputs.same == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -f data/kameror.txt ] || exit 0
+          gh release upload "$(gh release view --json tagName -q .tagName)" data/kameror.txt --clobber

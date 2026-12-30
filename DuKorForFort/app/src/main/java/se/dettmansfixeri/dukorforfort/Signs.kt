@@ -31,6 +31,7 @@ object SignPainter {
     private const val SIGN_RED = 0xFFDC0028.toInt()
     private const val PLATE_RED = 0xFFE8202E.toInt()
     private const val SIGN_YELLOW = 0xFFFFC800.toInt()
+    private const val CAMERA_BLUE = 0xFF0050A0.toInt()
     private const val DEV_BLUE = 0xFF1565C0.toInt()
 
     fun tratex(ctx: Context): Typeface? = try { ResourcesCompat.getFont(ctx, R.font.tratex_svart) } catch (e: Exception) { null }
@@ -102,6 +103,22 @@ object SignPainter {
         return (right - last - 8f * u)..width
     }
 
+    /** Fartkamera: blå fyrkantig skylt med vit kant och en vit kamera. */
+    fun drawCamera(c: Canvas, size: Float) {
+        val u = size / 100f
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = android.graphics.Color.WHITE; c.drawRoundRect(RectF(0f, 0f, 100f * u, 100f * u), 14f * u, 14f * u, p)
+        p.color = CAMERA_BLUE; c.drawRoundRect(RectF(5f * u, 5f * u, 95f * u, 95f * u), 10f * u, 10f * u, p)
+        p.color = android.graphics.Color.WHITE
+        c.drawRoundRect(RectF(35f * u, 23f * u, 65f * u, 45f * u), 5f * u, 5f * u, p)     // sökaren
+        c.drawRoundRect(RectF(16f * u, 32f * u, 84f * u, 77f * u), 8f * u, 8f * u, p)     // huset
+        p.color = CAMERA_BLUE; c.drawCircle(50f * u, 54f * u, 17f * u, p)                 // objektivet
+        p.color = android.graphics.Color.WHITE; c.drawCircle(50f * u, 54f * u, 10f * u, p)
+    }
+
+    fun cameraBitmap(px: Int): Bitmap =
+        Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888).also { drawCamera(Canvas(it), px.toFloat()) }
+
     /** Skylten som bild, till notisen. */
     fun signBitmap(ctx: Context, limit: Int?, px: Int): Bitmap {
         val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
@@ -167,6 +184,12 @@ fun SpeedSign(limit: Int?, stale: Boolean, size: Dp = 190.dp, onSecret: (() -> U
             if (stale) android.graphics.Color.GRAY else android.graphics.Color.BLACK, dev
         )
     }
+}
+
+/** Kamerasymbolen som syns vid skylten när en fartkamera närmar sig. */
+@Composable
+fun CameraSign(size: Dp, modifier: Modifier = Modifier) {
+    androidx.compose.foundation.Canvas(modifier.size(size)) { SignPainter.drawCamera(drawContext.canvas.nativeCanvas, this.size.width) }
 }
 
 /** Tilläggstavlan. Fem snabba tryck på sista bokstaven anropar [onSecret]. */

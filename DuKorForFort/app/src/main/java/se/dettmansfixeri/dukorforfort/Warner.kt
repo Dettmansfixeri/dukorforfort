@@ -43,6 +43,9 @@ class Warner(ctx: Context) {
         /** Så här många km/h över (inkl. marginal) pausas annan musik helt, i stället för att bara sänkas. */
         const val PAUSE_MUSIC = 5
 
+        /** Kamerapipet stoppas innan slingan (1 s) börjar om. */
+        private const val CAMERA_MS = 850L
+
         /** För fort så här länge i ett sträck: pipet hörs kanske inte i bilens stereo, larma i mobilen på full volym. */
         const val LOUD_MS = 10_000L
 
@@ -96,6 +99,8 @@ class Warner(ctx: Context) {
     private var sirenAt = 31
     private val clicker = Beeper(ctx.getSystemService(AudioManager::class.java))// förvarningens tick-tick, eget ljud bredvid varningen
     private var clickPeriod: Int? = null
+    private val cameraBeeper = Beeper(ctx.getSystemService(AudioManager::class.java)) // fartkamerans dubbelpip, eget ljud
+    private var cameraJob: Job? = null
 
     /**
      * [over] = km/h över gränsen + marginalen. [limit] = gränsen (för var sirenen börjar).
@@ -142,6 +147,23 @@ class Warner(ctx: Context) {
         val p = if (latestOver > 0 || !settings.beep) null else periodMs
         clickPeriod = p   // samma takt: play gör inget, utom att byta ljudväg om mediavolymen ändrats
         clicker.play(p?.let { Beeper.click(it) })
+    }
+
+    /** Fartkamera framför: dubbelpipet en gång och en kort vibration. Under samtal hörs det bara i samtalet. */
+    fun camera() {
+        cameraJob?.cancel()
+        cameraBeeper.stop()
+        cameraJob = scope.launch {
+            // Vibrerar det redan för att man kör för fort: låt kamerans hinna kännas och fortsätt sedan.
+            val busy = level
+            job?.cancel()
+            vibrator?.cancel()
+            vibrate(longArrayOf(0, 180, 120, 180), intArrayOf(0, 255, 0, 255), -1)
+            if (busy > 0) job = scope.launch { delay(800); loop(busy, immediate = true) }
+            cameraBeeper.play(Beeper.CAMERA)
+            delay(CAMERA_MS)
+            cameraBeeper.stop()
+        }
     }
 
     private fun apply(over: Int) {
@@ -210,6 +232,7 @@ class Warner(ctx: Context) {
         beeper.stop()
         alarmVolume.restore()
         clicker.stop()
+        cameraBeeper.stop()
         music.hold(false)
         musicWhenOver = null
         fastPause = false

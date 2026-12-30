@@ -43,6 +43,17 @@ object Preview {
         }
     }
 
+    /** Fartkamerans dubbelpip, en gång. */
+    fun camera(ctx: Context) {
+        stop()
+        job = scope.launch {
+            val b = Beeper(ctx.getSystemService(android.media.AudioManager::class.java)).also { beeper = it }
+            b.play(Beeper.CAMERA)
+            delay(850)
+            stop()
+        }
+    }
+
     fun stop() {
         job?.cancel(); job = null
         beeper?.stop(); beeper = null

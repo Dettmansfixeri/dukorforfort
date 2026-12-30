@@ -19,3 +19,6 @@ Godkänt med knappen "GODKÄNN PLANÄNDRING" under det fullt utskrivna förslage
 4. **Filer:** nytt skript i `verktyg/`, `hastighetsdata.yml`, ny fil i appen för kamerorna samt ändringar i `DataManager.kt`,
    `SpeedTracker.kt`, `Warner.kt`, `MainActivity.kt`, `Signs.kt`, `SignOverlay.kt` och `WakeScreen.kt`.
 5. **Ingår inte:** polisens mobila kontroller, röstklipp om kameror och Google Play. Push frågas om separat.
+6. **Ändrades utöver fillistan** (behövdes för punkterna ovan): `SpeedService.kt` (symbolen ovanpå andra appar), `Beeper.kt` och
+   `Preview.kt` (dubbelpipet och provlyssningen), testerna i `CamerasTest.kt`. `lastkajen-lista.yml` användes en gång för att
+   läsa kameralistan och är återställd.

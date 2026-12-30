@@ -29,6 +29,9 @@ object DataManager {
     private const val KEY_VERSION = "version"
     private const val KEY_LAST_CHECK = "senaste_kontroll"
     private const val KEY_MOBILE = "mobildata"
+    private const val KEY_CAMERAS = "kameror_hamtade"
+    /** Lite under ett dygn, så att kontrollen som går varje dygn inte hoppar över varannan dag. */
+    private const val CAMERA_INTERVAL_MS = 20L * 60 * 60 * 1000
     /** Ungefärlig storlek innan version.json är läst (visas i frågan om mobildata). */
     const val APPROX_SIZE = 51L * 1024 * 1024
     const val CHECK_INTERVAL_MS = 24L * 60 * 60 * 1000
@@ -64,11 +67,45 @@ object DataManager {
     /** Nyare data som hittats men inte laddats ner än. */
     @Volatile private var pending: Remote? = null
 
+    /** Fartkamerorna i telefonen (tom = inte hämtade än). */
+    private val _cameras = MutableStateFlow<List<Camera>>(emptyList())
+    val cameras: StateFlow<List<Camera>> = _cameras
+
     /** Bara en nedladdning åt gången (appen, bevakningen och bakgrundsjobbet kan alla vilja ladda ner). */
     private val busy = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private fun dataFile(ctx: Context) = File(ctx.filesDir, "hastigheter.bin")
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private fun cameraFile(ctx: Context) = File(ctx.filesDir, "kameror.txt")
+
+    /** Läser in kameralistan som finns i telefonen. */
+    fun loadCameras(ctx: Context) {
+        if (_cameras.value.isNotEmpty()) return
+        try { Cameras.parse(cameraFile(ctx).readText())?.let { _cameras.value = it } } catch (e: Exception) { }
+    }
+
+    /**
+     * Hämtar kameralistan från GitHub, högst en gång per dygn (ungefär 50 kB). Bara när "Fartkameror" är på.
+     * Går det inte, eller är filen trasig, används den gamla.
+     */
+    suspend fun syncCameras(ctx: Context) = withContext(Dispatchers.IO) {
+        if (!SpeedTracker.camerasOn(ctx)) return@withContext
+        loadCameras(ctx)
+        val age = System.currentTimeMillis() - prefs(ctx).getLong(KEY_CAMERAS, 0)
+        if (_cameras.value.isNotEmpty() && age in 0 until CAMERA_INTERVAL_MS) return@withContext
+        try {
+            val text = open(BASE + "kameror.txt").use { it.readBytes().toString(Charsets.UTF_8) }
+            val list = Cameras.parse(text) ?: return@withContext
+            val tmp = File.createTempFile("kameror", ".tmp", ctx.filesDir)
+            try {
+                tmp.writeText(text)
+                Files.move(tmp.toPath(), cameraFile(ctx).toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            } finally { tmp.delete() }
+            _cameras.value = list
+            prefs(ctx).edit().putLong(KEY_CAMERAS, System.currentTimeMillis()).apply()
+        } catch (e: Exception) { }   // utan nät: försöker igen nästa gång
+    }
 
     fun localVersion(ctx: Context): String? = prefs(ctx).getString(KEY_VERSION, null)
 
@@ -94,6 +131,7 @@ object DataManager {
      */
     suspend fun autoUpdate(ctx: Context): Boolean {
         _mobileData.value = prefs(ctx).getBoolean(KEY_MOBILE, false)
+        syncCameras(ctx)
         checkForUpdate(ctx, auto = true) ?: return false
         if (pending != null && mayDownloadNow(ctx)) return download(ctx)
         _update.value = pending

@@ -91,6 +91,7 @@ class SpeedService : Service() {
                         val ahead = allowed && s.aheadKmh != null
                         SignOverlay.ahead(this@SpeedService, if (ahead) s.aheadKmh else null, s.aheadBlinkMs, s.aheadSince)
                     }
+                    SignOverlay.camera(this@SpeedService, if (allowed && s.camera) s.limitKmh else null)   // fartkamera framför
                     SignOverlay.speed(s.speedKmh, s.tooFast)   // farten under skylten, vit eller röd
                     WakeScreen.update(this@SpeedService, s)    // släckt skärm: tänd den och visa skylten
                 }

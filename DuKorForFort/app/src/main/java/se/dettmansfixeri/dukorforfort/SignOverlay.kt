@@ -14,6 +14,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -26,6 +27,7 @@ import android.widget.TextView
  *    så länge förvarningen pågår.
  *  - När gränsen sänkts: den nya skylten syns stilla några sekunder och försvinner sedan.
  *  - När gränsen höjts: en mindre skylt utan fart i 5 sekunder, som sedan tonar ut.
+ *  - Fartkamera framför: kamerasymbolen vid skylten. Syns ingen skylt visas den som gäller, tills kameran passerats.
  * Fingret går igenom den. Kräver behörigheten "Visa ovanpå andra appar".
  */
 object SignOverlay {
@@ -37,6 +39,8 @@ object SignOverlay {
     private const val SMALL_DP = 90
     private const val RAISED_MS = 5_000L
     private const val FADE_MS = 1_000L
+    /** Kamerasymbolens storlek jämfört med skylten. */
+    const val CAMERA_PART = 0.4f
     private const val TOP_DP = 90
     private const val RED = 0xFFE53935.toInt()
     private const val WHITE = 0xFFFFFFFF.toInt()
@@ -53,6 +57,9 @@ object SignOverlay {
     /** För fort: gränsen som visas och fältet med farten (null = visas inte). */
     private var overLimit: Int? = null
     private var speedText: TextView? = null
+    /** Kamerasymbolen vid skylten, och gränsen om skylten bara visas för kamerans skull (null = visas av annat). */
+    private var cameraView: View? = null
+    private var cameraLimit: Int? = null
 
     fun allowed(ctx: Context) = Settings.canDrawOverlays(ctx)
 
@@ -96,6 +103,24 @@ object SignOverlay {
         stopAll(wm)
         if (!attach(app, wm, limit)) return
         overLimit = limit
+    }
+
+    /** Fartkamera framför: visa symbolen vid skylten med gränsen [limit] (null = ingen kamera). Anropas efter [over] och [ahead]. */
+    fun camera(ctx: Context, limit: Int?) {
+        val app = ctx.applicationContext
+        val wm = app.getSystemService(WindowManager::class.java) ?: return
+        if (limit == null) {
+            cameraView?.visibility = View.GONE
+            if (cameraLimit != null) stopAll(wm)   // passerad
+            return
+        }
+        // För fort eller förvarningen visar redan en skylt: lägg bara till symbolen.
+        if (overLimit == null && ahead == null && (cameraLimit != limit || view == null)) {
+            stopAll(wm)
+            if (!attach(app, wm, limit)) return
+            cameraLimit = limit
+        }
+        cameraView?.visibility = View.VISIBLE
     }
 
     /** Visas skylten med farten just nu? Då får förvarningen vänta. */
@@ -159,8 +184,15 @@ object SignOverlay {
         val root = LinearLayout(app).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            addView(sign, LinearLayout.LayoutParams(px, px))
-            if (small) return@apply
+            if (small) { addView(sign, LinearLayout.LayoutParams(px, px)); return@apply }
+            // Plats åt kamerasymbolen uppe till höger, lika mycket på båda sidor så att skylten ligger i mitten.
+            val cam = (px * CAMERA_PART).toInt()
+            val icon = ImageView(app).apply { setImageBitmap(SignPainter.cameraBitmap(cam)); visibility = View.GONE }
+            cameraView = icon
+            addView(FrameLayout(app).apply {
+                addView(sign, FrameLayout.LayoutParams(px, px, Gravity.CENTER))
+                addView(icon, FrameLayout.LayoutParams(cam, cam, Gravity.TOP or Gravity.END))
+            }, LinearLayout.LayoutParams(px + cam, px))
             val t = TextView(app).apply {
                 setTextColor(RED)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 72f)   // stort, ska gå att läsa med en snabb blick
@@ -188,7 +220,7 @@ object SignOverlay {
             alpha = 0.8f
         }
         SpeedTracker.state.value.let { speed(it.speedKmh, it.tooFast) }
-        return try { wm.addView(root, lp); view = root; signView = sign; true } catch (e: Exception) { speedText = null; false }
+        return try { wm.addView(root, lp); view = root; signView = sign; true } catch (e: Exception) { speedText = null; cameraView = null; false }
     }
 
     private fun stopAll(wm: WindowManager) {
@@ -196,6 +228,8 @@ object SignOverlay {
         ahead = null
         overLimit = null
         speedText = null
+        cameraView = null
+        cameraLimit = null
         view?.let { try { wm.removeView(it) } catch (e: Exception) {} }
         view = null
         signView = null

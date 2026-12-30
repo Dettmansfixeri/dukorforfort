@@ -284,16 +284,16 @@ fun DownloadScreen(progress: Float?, error: String?, detail: String? = null, onD
 private val Dim = Color.White.copy(alpha = 0.65f)
 
 @Composable
-private fun SwitchRow(title: String, subtitle: String? = null, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun SwitchRow(title: String, subtitle: String? = null, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(vertical = 4.dp),
+        Modifier.fillMaxWidth().clickable(enabled = enabled) { onChange(!checked) }.padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
             Text(title)
             if (subtitle != null) Text(subtitle, fontSize = 13.sp, color = Dim)
         }
-        Switch(checked = checked, onCheckedChange = onChange)
+        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
     }
 }
 
@@ -316,13 +316,13 @@ private fun VolumeRow(title: String, value: Int, range: IntRange, step: Int, onC
 }
 
 @Composable
-private fun RadioRow(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun RadioRow(label: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 2.dp),
+        Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        RadioButton(selected = selected, onClick = onClick)
-        Text(label)
+        RadioButton(selected = selected, onClick = onClick, enabled = enabled)
+        Text(label, color = if (enabled) Color.Unspecified else Dim)
     }
 }
 
@@ -340,6 +340,8 @@ private fun MenuRow(title: String, summary: String, onClick: () -> Unit) {
         Text("›", fontSize = 26.sp, color = Dim)
     }
 }
+
+private const val CAMERA_LOCK = "Alltid på när Fartkameror är på (under Varning)"
 
 /** Delarna i inställningarna. */
 private enum class SettingsPage(val title: String) {
@@ -383,6 +385,7 @@ fun SettingsDialog(current: Settings, onDone: (Settings) -> Unit, onDismiss: () 
                             })
                             if (s.vibrate) add("vibrerar")
                             if (s.gasWarn) add("förvarnar")
+                            if (s.cameras) add("fartkameror")
                         }.joinToString(" · ")) { page = SettingsPage.WARN }
                         HorizontalDivider()
                         MenuRow(SettingsPage.SOUND.title,
@@ -426,7 +429,7 @@ fun SettingsDialog(current: Settings, onDone: (Settings) -> Unit, onDismiss: () 
                         if (s.vehicle.maxMargin < SpeedTracker.MAX_MARGIN) {
                             Text("${s.vehicle.label}: högst +${s.vehicle.maxMargin} km/h", fontSize = 13.sp, color = Dim)
                         }
-                        SwitchRow("Vibrera", "Fler pulser ju mer över du är", s.vibrate) { s = s.copy(vibrate = it) }
+                        SwitchRow("Vibrera", if (s.cameras) CAMERA_LOCK else "Fler pulser ju mer över du är", s.vibrate, enabled = !s.cameras) { s = s.copy(vibrate = it) }
                         SwitchRow("Rund skylt ovanpå andra appar", "När en annan app är framme: blinkar inför lägre gräns och visas när du kör för fort, med din fart under", s.overlay) {
                             s = s.copy(overlay = it)
                             if (it && !SignOverlay.allowed(ctx)) SignOverlay.openSettings(ctx)
@@ -440,6 +443,17 @@ fun SettingsDialog(current: Settings, onDone: (Settings) -> Unit, onDismiss: () 
                         }
                         if (s.wakeScreen && !SignOverlay.allowed(ctx)) TextButton(onClick = { SignOverlay.openSettings(ctx) }) {
                             Text("Tillåt \"Visa ovanpå andra appar\" för att skylten ska synas när skärmen tänds")
+                        }
+                        SwitchRow("Fartkameror",
+                            "Ungefär 500 m före en kamera som mäter åt ditt håll: en kamera visas vid skylten, mobilen vibrerar och piper två gånger. " +
+                                "Pip och vibration går inte att stänga av så länge det här är på.", s.cameras) { s = s.copy(cameras = it).checked() }
+                        if (s.cameras) {
+                            val cameras by DataManager.cameras.collectAsStateWithLifecycle()
+                            Text(if (cameras.isEmpty()) "Listan hämtas när du trycker Klar (behöver internet)"
+                                else "${cameras.size} kameror i mobilen, från Trafikverket", fontSize = 13.sp, color = Dim)
+                            OutlinedButton(onClick = { Preview.camera(ctx) }) {
+                                IkonBild(Ikon.SPELA); Spacer(Modifier.width(8.dp)); Text("Provlyssna kamerapipet")
+                            }
                         }
                         SwitchRow("Förvarna när jag gasar på", "Varnar redan när du är på väg över gränsen, innan du är där", s.gasWarn) {
                             s = s.copy(gasWarn = it)
@@ -455,9 +469,9 @@ fun SettingsDialog(current: Settings, onDone: (Settings) -> Unit, onDismiss: () 
                     }
 
                     SettingsPage.SOUND -> {
-                        SwitchRow("Ljud", null, s.beep) { s = s.copy(beep = it) }
+                        SwitchRow("Ljud", if (s.cameras) CAMERA_LOCK else null, s.beep, enabled = !s.cameras) { s = s.copy(beep = it) }
                         if (s.beep) {
-                            SoundMode.entries.forEach { m -> RadioRow(m.label, s.sound == m) { s = s.copy(sound = m) } }
+                            SoundMode.entries.forEach { m -> RadioRow(m.label, s.sound == m, enabled = !(s.cameras && m == SoundMode.SILENT)) { s = s.copy(sound = m) } }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick = { Preview.sound(ctx, s.sound, s.beepVolume, s.beepOutput) }) {
                                     IkonBild(Ikon.SPELA); Spacer(Modifier.width(8.dp)); Text("Provlyssna ljudet")
@@ -668,6 +682,9 @@ fun SignBlock(state: UiState, signSize: androidx.compose.ui.unit.Dp, onLeft: (()
                 modifier = Modifier.align(Alignment.TopCenter).offset(y = (-22).dp))
             // Förvarningen: skylten som kommer blinkar ovanpå den nuvarande, större.
             if (ahead != null) AheadSign(ahead, state.aheadBlinkMs, state.aheadSince, signSize * AHEAD_SCALE)
+            // Fartkamera framför: symbolen uppe till höger, ovanpå allt annat.
+            if (state.camera) CameraSign(signSize * SignOverlay.CAMERA_PART,
+                Modifier.align(Alignment.TopEnd).offset(x = signSize * SignOverlay.CAMERA_PART / 2))
         }
         val signed = state.signedKmh
         if (state.reason != null && signed != null && signed != state.limitKmh) {
@@ -759,6 +776,7 @@ fun SpeedScreen() {
 
     val settings by SpeedTracker.settings.collectAsStateWithLifecycle()
     val dataState by DataManager.state.collectAsStateWithLifecycle()
+    val cameras by DataManager.cameras.collectAsStateWithLifecycle()
     var showSettings by remember { mutableStateOf(false) }
     var showTest by remember { mutableStateOf(false) }
 
@@ -786,6 +804,7 @@ fun SpeedScreen() {
             ds is DataManager.State.Downloading -> "Uppdaterar data… ${DataManager.kbText(ds.read, ds.total)}"
             ds is DataManager.State.Failed -> "Uppdateringen misslyckades: ${ds.message}"
             state.running && state.status != NORMAL_STATUS && state.status != "Testläge" -> state.status
+            settings.cameras && cameras.isEmpty() -> "Kameralistan är inte hämtad än – behöver internet"
             else -> null
         } ?: return
         Text(text, fontSize = 14.sp, color = Color.White.copy(alpha = 0.7f), textAlign = TextAlign.Center)
