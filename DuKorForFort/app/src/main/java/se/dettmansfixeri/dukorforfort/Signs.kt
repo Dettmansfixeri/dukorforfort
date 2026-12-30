@@ -110,10 +110,10 @@ object SignPainter {
         p.color = android.graphics.Color.WHITE; c.drawRoundRect(RectF(0f, 0f, 100f * u, 100f * u), 14f * u, 14f * u, p)
         p.color = CAMERA_BLUE; c.drawRoundRect(RectF(5f * u, 5f * u, 95f * u, 95f * u), 10f * u, 10f * u, p)
         p.color = android.graphics.Color.WHITE
-        c.drawRoundRect(RectF(35f * u, 23f * u, 65f * u, 45f * u), 5f * u, 5f * u, p)     // sökaren
-        c.drawRoundRect(RectF(16f * u, 32f * u, 84f * u, 77f * u), 8f * u, 8f * u, p)     // huset
-        p.color = CAMERA_BLUE; c.drawCircle(50f * u, 54f * u, 17f * u, p)                 // objektivet
-        p.color = android.graphics.Color.WHITE; c.drawCircle(50f * u, 54f * u, 10f * u, p)
+        c.drawRoundRect(RectF(31f * u, 14f * u, 69f * u, 40f * u), 6f * u, 6f * u, p)     // sökaren
+        c.drawRoundRect(RectF(9f * u, 26f * u, 91f * u, 86f * u), 9f * u, 9f * u, p)     // huset
+        p.color = CAMERA_BLUE; c.drawCircle(50f * u, 56f * u, 23f * u, p)                 // objektivet
+        p.color = android.graphics.Color.WHITE; c.drawCircle(50f * u, 56f * u, 14f * u, p)
     }
 
     fun cameraBitmap(px: Int): Bitmap =
@@ -186,7 +186,7 @@ fun SpeedSign(limit: Int?, stale: Boolean, size: Dp = 190.dp, onSecret: (() -> U
     }
 }
 
-/** Kamerasymbolen som syns vid skylten när en fartkamera närmar sig. */
+/** Kameraskylten som syns bredvid hastighetsskylten när en fartkamera närmar sig. */
 @Composable
 fun CameraSign(size: Dp, modifier: Modifier = Modifier) {
     androidx.compose.foundation.Canvas(modifier.size(size)) { SignPainter.drawCamera(drawContext.canvas.nativeCanvas, this.size.width) }

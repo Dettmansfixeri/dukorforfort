@@ -14,7 +14,6 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
-import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -39,8 +38,8 @@ object SignOverlay {
     private const val SMALL_DP = 90
     private const val RAISED_MS = 5_000L
     private const val FADE_MS = 1_000L
-    /** Kamerasymbolens storlek jämfört med skylten. */
-    const val CAMERA_PART = 0.4f
+    /** Mellanrum mellan hastighetsskylten och kameraskylten. */
+    const val CAMERA_GAP_DP = 12
     private const val TOP_DP = 90
     private const val RED = 0xFFE53935.toInt()
     private const val WHITE = 0xFFFFFFFF.toInt()
@@ -179,20 +178,21 @@ object SignOverlay {
     private fun attach(app: Context, wm: WindowManager, limit: Int, small: Boolean = false): Boolean {
         if (!allowed(app)) return false
         val d = app.resources.displayMetrics.density
-        val px = ((if (small) SMALL_DP else SIZE_DP) * d).toInt()
+        // Två skyltar i bredd (kameran bredvid) ska få plats även på en smal skärm.
+        val gap = (CAMERA_GAP_DP * d).toInt()
+        val px = ((if (small) SMALL_DP else SIZE_DP) * d).toInt().coerceAtMost((app.resources.displayMetrics.widthPixels - gap) / 2)
         val sign = ImageView(app).apply { setImageBitmap(SignPainter.signBitmap(app, limit, px)) }
         val root = LinearLayout(app).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             if (small) { addView(sign, LinearLayout.LayoutParams(px, px)); return@apply }
-            // Plats åt kamerasymbolen uppe till höger, lika mycket på båda sidor så att skylten ligger i mitten.
-            val cam = (px * CAMERA_PART).toInt()
-            val icon = ImageView(app).apply { setImageBitmap(SignPainter.cameraBitmap(cam)); visibility = View.GONE }
+            // Kameraskylten bredvid, lika stor. Tar ingen plats när den är dold.
+            val icon = ImageView(app).apply { setImageBitmap(SignPainter.cameraBitmap(px)); visibility = View.GONE }
             cameraView = icon
-            addView(FrameLayout(app).apply {
-                addView(sign, FrameLayout.LayoutParams(px, px, Gravity.CENTER))
-                addView(icon, FrameLayout.LayoutParams(cam, cam, Gravity.TOP or Gravity.END))
-            }, LinearLayout.LayoutParams(px + cam, px))
+            addView(LinearLayout(app).apply {
+                addView(sign, LinearLayout.LayoutParams(px, px))
+                addView(icon, LinearLayout.LayoutParams(px, px).apply { marginStart = gap })
+            })
             val t = TextView(app).apply {
                 setTextColor(RED)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 72f)   // stort, ska gå att läsa med en snabb blick

@@ -673,18 +673,22 @@ fun warningBackground(tooFast: Boolean): Color {
 fun SignBlock(state: UiState, signSize: androidx.compose.ui.unit.Dp, onLeft: (() -> Unit)? = null, onSecret: (() -> Unit)? = null) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         val ahead = state.aheadKmh.takeIf { !state.tooFast }
-        // Fast storlek: den större kommande skylten sticker ut utan att något flyttar sig.
-        Box(Modifier.size(signSize), contentAlignment = Alignment.Center) {
-            // GPS tappad: skylten i färg med "?" (mätningen är på och väntar). Avaktiverad: hela sidan blir grå.
-        SpeedSign(if (state.limitStale) null else state.limitKmh, false, signSize, onSecret, dev = state.manual, onLeft = onLeft)
-            // Påhittad gräns: ett svagt "DEV" ovanför skylten.
-            if (state.manual) Text("DEV", fontSize = 16.sp, fontWeight = FontWeight.Black, color = Color.White.copy(alpha = 0.35f),
-                modifier = Modifier.align(Alignment.TopCenter).offset(y = (-22).dp))
-            // Förvarningen: skylten som kommer blinkar ovanpå den nuvarande, större.
-            if (ahead != null) AheadSign(ahead, state.aheadBlinkMs, state.aheadSince, signSize * AHEAD_SCALE)
-            // Fartkamera framför: symbolen uppe till höger, ovanpå allt annat.
-            if (state.camera) CameraSign(signSize * SignOverlay.CAMERA_PART,
-                Modifier.align(Alignment.TopEnd).offset(x = signSize * SignOverlay.CAMERA_PART / 2))
+        // Fast höjd: den större kommande skylten sticker ut utan att något flyttar sig.
+        BoxWithConstraints(Modifier.height(signSize), contentAlignment = Alignment.Center) {
+            // Fartkamera framför: kameraskylten bredvid, lika stor. Båda krymper lite om skärmen är för smal.
+            val size = if (state.camera) minOf(signSize, (maxWidth - CAMERA_GAP) / 2) else signSize
+            Row(horizontalArrangement = Arrangement.spacedBy(CAMERA_GAP), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+                    // GPS tappad: skylten i färg med "?" (mätningen är på och väntar). Avaktiverad: hela sidan blir grå.
+                    SpeedSign(if (state.limitStale) null else state.limitKmh, false, size, onSecret, dev = state.manual, onLeft = onLeft)
+                    // Påhittad gräns: ett svagt "DEV" ovanför skylten.
+                    if (state.manual) Text("DEV", fontSize = 16.sp, fontWeight = FontWeight.Black, color = Color.White.copy(alpha = 0.35f),
+                        modifier = Modifier.align(Alignment.TopCenter).offset(y = (-22).dp))
+                    // Förvarningen: skylten som kommer blinkar ovanpå den nuvarande, större (lika stor när kameran står bredvid).
+                    if (ahead != null) AheadSign(ahead, state.aheadBlinkMs, state.aheadSince, if (state.camera) size else size * AHEAD_SCALE)
+                }
+                if (state.camera) CameraSign(size)
+            }
         }
         val signed = state.signedKmh
         if (state.reason != null && signed != null && signed != state.limitKmh) {
@@ -724,6 +728,8 @@ internal const val BLINK_ON_MS = 350L
 internal const val CALM_BLINK_MS = 1200
 /** Kommande skylten är så här mycket större än den nuvarande. */
 private const val AHEAD_SCALE = 1.75f
+/** Mellanrum mellan hastighetsskylten och kameraskylten. */
+private val CAMERA_GAP = SignOverlay.CAMERA_GAP_DP.dp
 
 /** Din hastighet och varningstexten. */
 @Composable

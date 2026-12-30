@@ -15,7 +15,6 @@ import android.view.View
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.WindowManager
-import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -96,8 +95,10 @@ class WakeActivity : Activity() {
         val d = resources.displayMetrics.density
         val px = (SIZE_DP * d).toInt()
         val sign = ImageView(this)
-        val cam = (px * SignOverlay.CAMERA_PART).toInt()
-        val icon = ImageView(this).apply { setImageBitmap(SignPainter.cameraBitmap(cam)); visibility = View.GONE }
+        // Fartkamera: kameraskylten bredvid, lika stor. Båda krymper om skärmen är för smal.
+        val gap = (SignOverlay.CAMERA_GAP_DP * d).toInt()
+        val both = px.coerceAtMost((resources.displayMetrics.widthPixels - 3 * gap) / 2)
+        val icon = ImageView(this).apply { setImageBitmap(SignPainter.cameraBitmap(both)); visibility = View.GONE }
         val speed = TextView(this).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 96f)
             typeface = Typeface.DEFAULT_BOLD
@@ -107,10 +108,11 @@ class WakeActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setBackgroundColor(Color.BLACK)
-            addView(FrameLayout(this@WakeActivity).apply {
-                addView(sign, FrameLayout.LayoutParams(px, px, Gravity.CENTER))
-                addView(icon, FrameLayout.LayoutParams(cam, cam, Gravity.TOP or Gravity.END))
-            }, LinearLayout.LayoutParams(px + cam, px))
+            addView(LinearLayout(this@WakeActivity).apply {
+                gravity = Gravity.CENTER
+                addView(sign, LinearLayout.LayoutParams(px, px))
+                addView(icon, LinearLayout.LayoutParams(both, both).apply { marginStart = gap })
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, px))
             addView(speed, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                 .apply { topMargin = (12 * d).toInt() })
             setOnClickListener { finish() }
@@ -121,6 +123,8 @@ class WakeActivity : Activity() {
                 // För fort: skylten som gäller. Förvarningen: den kommande lägre skylten.
                 val limit = if (s.tooFast) s.limitKmh else s.aheadKmh ?: (if (s.camera) s.limitKmh else null) ?: shownLimit
                 icon.visibility = if (s.camera) View.VISIBLE else View.GONE
+                val size = if (s.camera) both else px
+                if (sign.layoutParams.width != size) sign.layoutParams = sign.layoutParams.apply { width = size; height = size }
                 if (limit != null && limit != shownLimit) {
                     shownLimit = limit
                     sign.setImageBitmap(SignPainter.signBitmap(this@WakeActivity, limit, px))
